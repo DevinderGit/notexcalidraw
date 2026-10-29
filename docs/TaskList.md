@@ -268,8 +268,8 @@ Estimate scale: **S** ≤ ½ day · **M** ≤ 1–2 days · **L** ≥ 3 days (ag
   - Grep built `excalidraw-app/build/` for absolute `https://` runtime fetches (exclude comments/sourcemaps): verify fonts, locales, og-image meta are not runtime-fetched (meta tags are inert).
   - Boot the packaged-mode protocol handler with networking disabled (Windows: `netsh advfirewall` block rule, or devtools offline) and exercise: editor load, draw, text, save-to-file, open-from-file, library open/save (local), image insertion via paste (already-local files).
 - **AC**:
-  - [ ] Documented audit list (append to `packages/desktop/README.md`) with zero runtime CDN dependencies for core editor + file I/O.
-  - [ ] Offline boot exercise passes; only collab/share/AI features fail gracefully with existing upstream error states.
+  - [x] Documented audit list (append to `packages/desktop/README.md`) with zero runtime CDN dependencies for core editor + file I/O.
+  - [x] Offline boot exercise passes; only collab/share/AI features fail gracefully with existing upstream error states.
 
 ### Phase 3 — Native file I/O (core feature work)
 
