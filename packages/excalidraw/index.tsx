@@ -434,6 +434,11 @@ export {
   loadSceneOrLibraryFromBlob,
   loadLibraryFromBlob,
 } from "./data/blob";
+export { registerFileSystemAdapter } from "./data/filesystem";
+export type {
+  FileSystemAdapter,
+  DesktopFileHandleLike,
+} from "./data/filesystem";
 export { mergeLibraryItems, getLibraryItemsHash } from "./data/library";
 export { isLinearElement } from "@excalidraw/element";
 
