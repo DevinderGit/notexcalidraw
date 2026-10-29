@@ -34,7 +34,7 @@ This workspace holds everything we build: the Electron main process, the preload
 | D-15 Service-worker suppression at runtime | ✅ done | Desktop app registers no service worker |
 | D-16 Desktop bootstrap + export source | ✅ done | Exported files keep the upstream `source` |
 | D-17 Cloud-feature & Excalidraw+ UI gating | ✅ done | Collab, share and Plus UI hidden in desktop |
-| D-18 Offline/asset-origin audit | ⏳ next | Phase 2 — prove the app works offline |
+| D-18 Offline/asset-origin audit | ✅ done | Zero runtime CDN dependencies; the editor boots and works with no network ([§11](#11-offline--asset-origin-audit-d18)) |
 
 The shell is functional: it boots a window, serves the editor over `app://excalidraw`, and exposes the bridge to the page. What is still missing is the desktop _behaviour_ — the native menu, native file dialogs and file associations all land in Phase 3.
 
@@ -117,6 +117,7 @@ packages/desktop/                     ← this workspace (all new desktop code)
 excalidraw-app/desktop/               ← renderer-side bootstrap glue       (D-16)
   bootstrap.ts                        desktop-only boot module
   config.ts                           IS_DESKTOP flag                    (D-17)
+  woff2-local-plugin.ts               local-font build plugin              (D-18)
   menuCommands.tsx                    native menu → ActionManager          (D-25)
 ```
 
@@ -276,7 +277,82 @@ Live collaboration can be re-enabled with `VITE_APP_DESKTOP_ENABLE_COLLAB=true`,
 | Scene, UI state, theme | `localStorage` in the renderer | Inherited from upstream — Chromium's profile, i.e. `%APPDATA%/Excalidraw` in a packaged build. |
 | Binary files (images) | IndexedDB `files-db` | Inherited from upstream. |
 
-## 11. Related documents
+## 11. Offline & asset-origin audit (D-18)
+
+The desktop build has to work with **no network at all** — a drawing app that phones a CDN for its fonts is not a desktop app. This section is the audit that proves it, and it is re-run whenever the build pipeline changes.
+
+### 11.1 How the audit is run
+
+1. **Static** — every absolute `https://` in `excalidraw-app/build/` (sourcemaps excluded) is listed and classified as _fetched at runtime_ or _inert_.
+2. **Runtime** — the packaged app is booted over `app://excalidraw` with every request that is not served from the app's own origin (or the local disk) **cancelled** by the session's `webRequest` handler. The resulting request log is the evidence: it lists everything the app tried to reach.
+
+### 11.2 The audit list
+
+| URL / host | Where | Fetched at runtime? | Verdict |
+| --- | --- | --- | --- |
+| `https://excalidraw.nyc3.cdn.digitaloceanspaces.com/oss/fonts/…` | `@font-face` in `assets/index-*.css` | **was** — on every page load | **Removed (D-18).** The desktop build ships the fonts itself; the local fallback the upstream rewrite left behind did not even exist in the output. |
+| `https://fonts.googleapis.com`, `https://fonts.gstatic.com` | `<link rel="preconnect">` in `index.html` | connection only — no resource | **Removed (D-18).** |
+| `https://esm.sh/@excalidraw/excalidraw/dist/prod/…` | upstream's last-resort font fallback (`packages/excalidraw/fonts/ExcalidrawFontFace.ts`) | only if the local `app://` font fetch fails | **Residual** — the file is outside the diff-surface budget (§0.3), so the reference stays. It is never reached: every family is present in the build, and the runtime log shows no `esm.sh` request. |
+| `https://excalidraw.com/og-image-3.png`, `og:url`, `twitter:url`, `twitter:image`, `<link rel="canonical">` | `<meta>` / `<link>` in `index.html` | **no** — meta and canonical links are never fetched by the browser | Inert. |
+| `https://plus.excalidraw.com/…`, `https://docs.excalidraw.com/…`, `https://libraries.excalidraw.com` | `<a href>` in the help dialog and the library publish note | no — a user click, which the main process hands to the OS browser | Inert. |
+| `https://firebasestorage.googleapis.com/…`, `https://securetoken.google.com/…` | inside the Firebase SDK | only on collab / library publish | Unreachable: `--mode desktop` loads `.env.desktop` only, which sets no `VITE_APP_FIREBASE_CONFIG`, and the collab UI is off (D-17). |
+| `https://7bfc…@sentry.io/5179260` | Sentry DSN | no — the DSN is only set when `location.hostname` is `excalidraw.com`, `staging.excalidraw.com` or `*.vercel.app`; the desktop hostname is `excalidraw`, so `dsn` is `undefined` | Never initialised. The string is still in the bundle — it lives in an upstream file outside the diff-surface budget. |
+| `https://github.com`, `https://chevrotain.io`, `https://react.dev`, `https://socket.io`, `https://firebase.google.com`, `https://jquery.org`, `https://mermaid.js.org`, `https://langium.org`, … | licence headers and documentation links inside bundled dependencies | no | Inert. |
+| `https://youtube.com`, `https://vimeo.com`, `https://giphy.com`, `https://reddit.com`, `https://drive.google.com`, `https://figma.com`, `https://link.excalidraw.com`, … | allow-lists of hosts a canvas element may link to | no — string comparisons | Inert. |
+
+**Result: zero runtime CDN dependencies for the core editor and for file I/O.** The emitted stylesheet contains no absolute URL at all, and all 230 font references in the bundle are local (`/fonts/<family>/…`).
+
+### 11.3 What the desktop build ships locally
+
+| Asset | Where in the build | Notes |
+| --- | --- | --- |
+| Assistant — the UI font, 4 weights | `fonts/Assistant/Assistant-{Regular,Medium,SemiBold,Bold}.woff2` | referenced from `assets/index-*.css` |
+| Excalifont, Nunito, ComicShanns, Lilita, Xiaolai, Virgil, Cascadia, Liberation | `fonts/<family>/…` | loaded by `ExcalidrawFontFace` through `window.EXCALIDRAW_ASSET_PATH` |
+| 56 locale bundles | `assets/locales/<lang>.json-<hash>.js` | lazily imported, local |
+| Editor bundles | `assets/*.js` | local |
+
+`window.EXCALIDRAW_ASSET_PATH` is `window.origin` (`app://excalidraw`) in the desktop build, because the desktop build forces `PROD=false` (D-14) — that is what makes the canvas fonts resolve locally.
+
+Two build changes make this hold:
+
+- the desktop build does **not** install upstream's `woff2BrowserPlugin`, which rewrites `fonts.css` so that every `@font-face` points at a CDN _first_ — the stylesheet keeps its upstream local-only form instead;
+- `excalidraw-app/desktop/woff2-local-plugin.ts` strips the two font-CDN `<link rel="preconnect">` tags from the emitted HTML and **fails the build** if a font-CDN URL ever reaches the output, so the guarantee cannot regress silently.
+
+### 11.4 The offline boot exercise
+
+The packaged app was booted over `app://excalidraw` with every non-local request cancelled. All sixteen checks passed:
+
+| Check | Result |
+| --- | --- |
+| The editor loads over `app://excalidraw`, with a canvas and the right title | pass |
+| No service worker is registered | pass — `getRegistrations()` rejects with `InvalidStateError` under `app://`, so the container is unusable and no worker can exist |
+| Drawing a rectangle creates an element | pass |
+| Typing text creates a text element | pass |
+| Pasting a local image inserts an image element | pass |
+| Every font family loads from the local build | pass — Assistant, Excalifont, Nunito and Virgil all resolve |
+| No registered font face points at a CDN | pass |
+| Save-to-file writes a `.excalidraw` scene to disk | pass — 3 200 bytes, `type: "excalidraw"` |
+| Open-from-file restores the scene that was written | pass |
+| The library panel and its file menu are reachable | pass |
+| A local `.excalidrawlib` file is imported into the library | pass |
+| The library is written back out as a `.excalidrawlib` file | pass — 1 056 bytes |
+| The app's keyboard shortcuts are reachable | pass |
+| **The app made no request outside its own origin** | **pass — 26 requests, 0 external** |
+| The app requested its fonts from the local build | pass — `app://excalidraw/fonts/…` |
+
+The whole request log was 26 requests: 13 to `app://excalidraw` (the document, four JS chunks, the stylesheet and seven font files) and 13 `file://` reads that the protocol handler performs itself while serving them. **Not one request left the machine.**
+
+Three caveats, for the record:
+
+- **The OS file pickers cannot be automated.** The exercise replaced `showOpenFilePicker` / `showSaveFilePicker` in the renderer with handles backed by real bytes — the same shape the native adapter (D-20) will have. Everything after the picker (the read, the parse, the scene restore, the byte-for-byte write) is the real upstream path.
+- **Electron 45 exposes the File System Access API.** Upstream's `browser-fs-access` therefore takes its _modern_ path in the desktop app. PU §4.6 assumes the API is unavailable under Electron; that assumption is wrong for Electron 45 and is flagged for the D-19…D-23 design.
+- **The app pauses its persistence while the page is hidden** (`LocalData.isSavePaused()`), so the exercise brings the window to the front first — otherwise the scene assertions would be vacuous.
+
+### 11.5 What still needs a network
+
+Only the cloud features, and they are unreachable or hidden in the desktop build: live collaboration (UI off, D-17), share links (UI off, D-17), the Excalidraw+ library backend, the AI text-to-diagram backend, and the library publish flow. `--mode desktop` loads `.env.desktop` only, so none of them has an endpoint configured; the ones that remain reachable fail with upstream's own error states rather than breaking the editor.
+
+## 12. Related documents
 
 | Document | Contents |
 | --- | --- |

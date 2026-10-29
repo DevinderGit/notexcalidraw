@@ -8,6 +8,7 @@ import checker from "vite-plugin-checker";
 import { createHtmlPlugin } from "vite-plugin-html";
 import Sitemap from "vite-plugin-sitemap";
 import { woff2BrowserPlugin } from "../scripts/woff2/woff2-vite-plugins";
+import { desktopLocalFontsPlugin } from "./desktop/woff2-local-plugin";
 export default defineConfig(({ mode }) => {
   // To load .env variables
   const envVars = loadEnv(mode, `../`);
@@ -145,7 +146,11 @@ export default defineConfig(({ mode }) => {
           // its static in public folder
           generateRobotsTxt: false,
         }),
-      woff2BrowserPlugin(),
+      // The upstream plugin rewrites `fonts.css` so that every `@font-face`
+      // points at a CDN first. The desktop app must not depend on a CDN for
+      // its core editor assets, so it keeps the local-only stylesheet and
+      // ships the fonts in the build output instead (D-18).
+      IS_DESKTOP ? desktopLocalFontsPlugin() : woff2BrowserPlugin(),
       react(),
       checker({
         typescript: true,

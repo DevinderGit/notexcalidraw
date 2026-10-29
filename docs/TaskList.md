@@ -31,7 +31,7 @@
 | `packages/excalidraw/data/filesystem.ts` | Introduce injectable `FileSystemAdapter` seam, default behavior unchanged | D-19 |
 | `packages/excalidraw/index.tsx` | Re-export `registerFileSystemAdapter` + adapter types | D-19 |
 | `excalidraw-app/index.tsx` | Runtime-guard `registerSW()`; conditional desktop bootstrap import | D-15, D-16 |
-| `excalidraw-app/vite.config.mts` | Mode-aware plugin config (desktop mode) | D-14 |
+| `excalidraw-app/vite.config.mts` | Mode-aware plugin config (desktop mode, incl. the local-font plugin swap) | D-14, D-18 |
 | `excalidraw-app/App.tsx` | Minimal `IS_DESKTOP`-gated conditionals (collab UI toggle, Plus UI gating) | D-17 |
 | `excalidraw-app/components/AppMainMenu.tsx` | Mount desktop menu-command handler | D-25 |
 | `excalidraw-app/app_constants.ts` | Add desktop-only storage key constant | D-28 |
