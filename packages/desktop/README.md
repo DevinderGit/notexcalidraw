@@ -348,7 +348,7 @@ The whole request log was 26 requests: 13 to `app://excalidraw` (the document, f
 Three caveats, for the record:
 
 - **The OS file pickers cannot be automated.** The exercise replaced `showOpenFilePicker` / `showSaveFilePicker` in the renderer with handles backed by real bytes — the same shape the native adapter (D-20) will have. Everything after the picker (the read, the parse, the scene restore, the byte-for-byte write) is the real upstream path.
-- **Electron 45 exposes the File System Access API.** Upstream's `browser-fs-access` therefore takes its _modern_ path in the desktop app. PU §4.6 assumes the API is unavailable under Electron; that assumption is wrong for Electron 45 and is flagged for the D-19…D-23 design.
+- **Electron 45 exposes the File System Access API.** Upstream's `browser-fs-access` therefore takes its _modern_ path in the desktop app. PU §4.6 assumes the API is unavailable under Electron; that is not accurate for Electron 45 — both `showOpenFilePicker` and `showSaveFilePicker` are functions in the renderer. It is not a usable substitute for a desktop app either: the picker needs a _trusted_ user gesture (called without one it rejects with `AbortError: The user aborted a request.`), and it yields a web `FileSystemFileHandle` rather than a path — which is exactly what D-19…D-23 replace with native dialogs.
 - **The app pauses its persistence while the page is hidden** (`LocalData.isSavePaused()`), so the exercise brings the window to the front first — otherwise the scene assertions would be vacuous.
 
 ### 11.5 What still needs a network
