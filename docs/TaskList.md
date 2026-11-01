@@ -300,8 +300,8 @@ Estimate scale: **S** ≤ ½ day · **M** ≤ 1–2 days · **L** ≥ 3 days (ag
   - Export `registerFileSystemAdapter`, `FileSystemAdapter`, and a `DesktopFileHandleLike` type from `packages/excalidraw/index.tsx` (sanctioned diff).
   - Preserve exact current signatures for all existing call sites (`data/json.ts`, `data/index.ts`, `components/App.tsx` image-file open) — they must not change.
 - **AC**:
-  - [ ] Zero behavior change when no adapter registered: full upstream Vitest suite green; manual web smoke (save/open/export) passes.
-  - [ ] `fileOpen`/`fileSave` exported signatures unchanged (typecheck across monorepo).
+  - [x] Zero behavior change when no adapter registered: full upstream Vitest suite green; manual web smoke (save/open/export) passes.
+  - [x] `fileOpen`/`fileSave` exported signatures unchanged (typecheck across monorepo).
 
 #### D-20 | Renderer-side `ElectronFileSystemAdapter`
 
