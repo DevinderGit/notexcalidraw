@@ -342,8 +342,8 @@ Estimate scale: **S** ≤ ½ day · **M** ≤ 1–2 days · **L** ≥ 3 days (ag
     - `saveAsJSON` re-save: adapter `save()` with `token` → silent overwrite (no dialog).
   - Type: add `DesktopFileHandleLike` to the exported adapter types (D-19) and widen `AppState["fileHandle"]` ONLY if typecheck demands it — prefer structural typing to avoid touching `types.ts`.
 - **AC**:
-  - [ ] Save As → file saved; subsequent Ctrl+S (`actionSaveToActiveFile`) overwrites silently with no dialog (manual E2E in dev shell).
-  - [ ] Export PNG → resave-through-handle branch (`isImageFileHandle` path) does not throw.
+  - [x] Save As → file saved; subsequent Ctrl+S (`actionSaveToActiveFile`) overwrites silently with no dialog (manual E2E in dev shell).
+  - [x] Export PNG → resave-through-handle branch (`isImageFileHandle` path) does not throw.
 
 #### D-23 | Wire adapter at boot + regression-isolation check
 
