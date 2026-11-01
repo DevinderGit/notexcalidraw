@@ -115,6 +115,14 @@ export interface DesktopBridge {
   readonly appVersion: string;
   /** file system */
   fs: {
+    /**
+     * Opens files in a native dialog.
+     *
+     * The result carries the picked files' **metadata only** — the bytes
+     * travel in a separate `readPath` call. That keeps the open response
+     * small, and it gives the open-with flow (D-26) and the recent-files
+     * flow (D-28) the same read path.
+     */
     open(opts: {
       filters: FileFilter[];
       multiSelections?: boolean;
@@ -126,6 +134,12 @@ export interface DesktopBridge {
       /** existing handle → overwrite silently (true Save) */
       token?: string;
     }): Promise<SaveResult | null>;
+    /**
+     * Reads a file the user picked (or the app was asked to open).
+     *
+     * The main process refuses paths it has not authorised, so this cannot be
+     * used to read arbitrary files off the disk.
+     */
     readPath(path: string): Promise<{
       data: Uint8Array;
       name: string;

@@ -37,6 +37,7 @@ This workspace holds everything we build: the Electron main process, the preload
 | D-18 Offline/asset-origin audit | ✅ done | Zero runtime CDN dependencies; the editor boots and works with no network ([§11](#11-offline--asset-origin-audit-d18)) |
 | D-19 `FileSystemAdapter` seam | ✅ done | Every file flow now runs through one injectable seam ([§5.2](#52-the-filesystemadapter-injection-seam-decision-record)) |
 | D-20 `ElectronFileSystemAdapter` | ✅ done | The renderer-side adapter over the bridge, with unit tests |
+| D-21 Main-process fs IPC | ✅ done | Native dialogs, the opaque handle registry, the jump list |
 
 The shell is functional: it boots a window, serves the editor over `app://excalidraw`, and exposes the bridge to the page. What is still missing is the desktop _behaviour_ — the native menu, native file dialogs and file associations all land in Phase 3.
 
@@ -103,6 +104,8 @@ packages/desktop/                     ← this workspace (all new desktop code)
   src/electron/windows.ts             main window + security posture       (D-08)
   src/electron/protocol.ts            the `app://` protocol handler         (D-09)
   src/electron/ipc/app.ts             desktop:app:* handlers (title, theme) (D-11)
+  src/electron/ipc/fs.ts              desktop:fs:* handlers (dialogs, bytes) (D-21)
+  src/electron/ipc/handles.ts         the opaque handle registry              (D-21)
   src/electron/security.ts            navigation + permission policy          (D-12)
   src/electron/                       menu.ts,
                                       ipc/fs.ts                   (lands in D-21…D-24)
@@ -235,6 +238,8 @@ The renderer runs a full editor that renders **user-supplied hyperlinks on canva
 | External URL allowlist | `https:` only — `http:`, `file:`, `javascript:` and malformed URLs are refused. |
 | Capability requests | Everything is denied except `clipboard-sanitized-write` and `fullscreen`. |
 | Service worker | None in the desktop app — suppressed at build time (no worker is generated) _and_ at runtime (the registration call is skipped when the desktop bridge is present). The web build keeps registering it. |
+| File reads | The renderer may only read a file the user picked in a dialog, or one the app was asked to open. `desktop:fs:readPath` refuses every other path, so it is not an arbitrary-file-read primitive. |
+| File writes | The renderer never learns a path as _authority_: a saved file is addressed by an opaque 16-byte token that the main process minted, and a save with a known token overwrites that file silently. |
 | Analytics | None. The upstream HTML template loads a legacy Simple Analytics script whenever Vite's `PROD` flag is set — and `vite build` sets that for every mode. The desktop build forces it off (`PROD: false` in the HTML plugin's injected data). The web build is unchanged. |
 
 Verified behaviour (D-12): clicking an `https:` hyperlink opened the OS browser and created **zero** new Electron windows; `window.open("https://…")` was denied as a window; `location.href = "https://…"` left the renderer on `app://excalidraw/index.html`; geolocation and camera requests were denied silently, with no prompt.

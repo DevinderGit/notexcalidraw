@@ -21,6 +21,7 @@ import {
   resolveWebappRoot,
 } from "./protocol";
 import { registerAppIpcHandlers } from "./ipc/app";
+import { registerFsIpcHandlers } from "./ipc/fs";
 import { applyPermissionPolicy } from "./security";
 import { createMainWindow } from "./windows";
 
@@ -56,6 +57,7 @@ if (!hasSingleInstanceLock) {
     // `protocol.handle` is only available once the browser process is up.
     registerAppProtocol(resolveWebappRoot());
     registerAppIpcHandlers();
+    registerFsIpcHandlers();
     applyPermissionPolicy();
     createMainWindow();
   });
