@@ -328,9 +328,9 @@ Estimate scale: **S** ≤ ½ day · **M** ≤ 1–2 days · **L** ≥ 3 days (ag
   - On successful open/save of `.excalidraw`/`.excalidrawlib`: `app.addRecentDocument(path)` (Windows jump list).
   - Enforce path-extension sanity on write (append `defaultPath` ext if missing — mirror upstream `fileSave` naming).
 - **AC**:
-  - [ ] IPC round-trip exercised from devtools console: open → read → save → re-open, all via `window.excalidrawDesktop`.
-  - [ ] Saved file content byte-equals blob passed from renderer; cancel paths return clean nulls.
-  - [ ] `app.addRecentDocument` entries visible in Windows jump list (manual check on Windows host).
+  - [x] IPC round-trip exercised from devtools console: open → read → save → re-open, all via `window.excalidrawDesktop`.
+  - [x] Saved file content byte-equals blob passed from renderer; cancel paths return clean nulls.
+  - [x] `app.addRecentDocument` entries visible in Windows jump list (manual check on Windows host).
 
 #### D-22 | `DesktopFileHandle` duck-typing for `appState.fileHandle`
 
