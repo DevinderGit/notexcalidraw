@@ -47,6 +47,13 @@ export type SaveOptions = {
  * only ever asks the handle for its `name` and whether it is set, so the
  * duck-typed shape satisfies every consumer of `appState.fileHandle`
  * structurally, and no upstream type has to widen.
+ *
+ * **No reader, no permissions.** Upstream never calls `getFile()` on the
+ * handle it holds — the one `getFile()` call in the editor is in the
+ * web-only `launchQueue` path, which the desktop app does not have — and it
+ * never asks a handle for `queryPermission` / `requestPermission` /
+ * `createReader` either. The adapter intercepts the save before any of that
+ * could happen, which is why the shape carries none of those members.
  */
 export type DesktopFileHandleLike = {
   kind: "file";
@@ -54,6 +61,8 @@ export type DesktopFileHandleLike = {
   isFile: true;
   isDesktopHandle: true;
   token: string;
+  /** a desktop handle has no reader — and must never grow one */
+  createReader?: never;
 };
 
 /**

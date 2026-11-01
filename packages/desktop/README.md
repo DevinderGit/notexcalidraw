@@ -38,6 +38,7 @@ This workspace holds everything we build: the Electron main process, the preload
 | D-19 `FileSystemAdapter` seam | ✅ done | Every file flow now runs through one injectable seam ([§5.2](#52-the-filesystemadapter-injection-seam-decision-record)) |
 | D-20 `ElectronFileSystemAdapter` | ✅ done | The renderer-side adapter over the bridge, with unit tests |
 | D-21 Main-process fs IPC | ✅ done | Native dialogs, the opaque handle registry, the jump list |
+| D-22 `DesktopFileHandle` duck-typing | ✅ done | The handle satisfies every upstream consumer of `appState.fileHandle` |
 
 The shell is functional: it boots a window, serves the editor over `app://excalidraw`, and exposes the bridge to the page. What is still missing is the desktop _behaviour_ — the native menu, native file dialogs and file associations all land in Phase 3.
 
@@ -226,6 +227,8 @@ Reproduced from PU §5.2, §5.4 and §5.5 — the three decisions that shape the
 > - Re-save flows (`saveAsJSON(…, fileHandle)`) hand the handle back to `fileSave`; the adapter intercepts, sees `token`, and the main process writes through the registered path — **silent overwrite, no dialog** (true desktop Save semantics).
 > - `isImageFileHandle()` branching for image-export-then-resave flows never calls `getFile()` on desktop handles (the adapter intercepts first) — asserted in code comments and tests (D-22).
 > - Token→path mappings live only in main-process memory; cross-session persistence comes from the recent-files store (D-28), and re-issued handles per session are by design (a new session re-binds via open/save/open-with).
+>
+> **Implementation (D-22).** The shape lives in `packages/excalidraw/data/filesystem.ts` as `DesktopFileHandleLike` and is exported from the package index. It carries **no** `getFile`, `createReader`, `queryPermission` or `requestPermission` — upstream never asks the handle it holds for any of them (the editor's single `getFile()` call is in the web-only `launchQueue` path, which the desktop app does not have), so the adapter intercepts the save before any of that could happen and the "silent overwrite" depends on the main process rather than on the browser's File System Access implementation. `packages/desktop/src/renderer/desktop-file-handle.test.ts` pins the conformance against the real upstream consumers (`getFileHandleType`, `isImageFileHandle`), and the end-to-end flow was verified in the dev shell: "Save to disk" writes the file, the next `Ctrl+S` overwrites it **with no dialog**, and `Ctrl+S` on a PNG bound to the document takes the resave-through-handle branch without throwing.
 
 ## 6. Security posture
 
