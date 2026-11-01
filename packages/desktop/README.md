@@ -36,6 +36,7 @@ This workspace holds everything we build: the Electron main process, the preload
 | D-17 Cloud-feature & Excalidraw+ UI gating | ✅ done | Collab, share and Plus UI hidden in desktop |
 | D-18 Offline/asset-origin audit | ✅ done | Zero runtime CDN dependencies; the editor boots and works with no network ([§11](#11-offline--asset-origin-audit-d18)) |
 | D-19 `FileSystemAdapter` seam | ✅ done | Every file flow now runs through one injectable seam ([§5.2](#52-the-filesystemadapter-injection-seam-decision-record)) |
+| D-20 `ElectronFileSystemAdapter` | ✅ done | The renderer-side adapter over the bridge, with unit tests |
 
 The shell is functional: it boots a window, serves the editor over `app://excalidraw`, and exposes the bridge to the page. What is still missing is the desktop _behaviour_ — the native menu, native file dialogs and file associations all land in Phase 3.
 
@@ -108,6 +109,7 @@ packages/desktop/                     ← this workspace (all new desktop code)
   scripts/build-electron.mjs          esbuild bundler (main + preload)     (D-07)
   src/shared/bridge-contract.ts       the frozen DesktopBridge contract    (D-10)
   src/renderer/global.d.ts            Window type augmentation             (D-10)
+  src/renderer/fs-adapter.ts          the Electron filesystem adapter      (D-20)
   src/renderer/                       renderer-side modules               (D-20)
   build/                              icons + electron-builder assets      (D-30…D-32)
   dist/electron/                      build output (gitignored)
@@ -210,6 +212,8 @@ Reproduced from PU §5.2, §5.4 and §5.5 — the three decisions that shape the
 > - The Electron adapter (`packages/desktop/src/renderer/fs-adapter.ts`, task D-20) maps `MIME_TYPES`-derived extension filters to native `FileFilter`s, reconstructs `File` objects (correct `name`/`type`/`lastModified`) from `bridge.fs.readPath` byte payloads, and attaches desktop handle metadata via a `WeakMap<File, HandleMeta>` to satisfy the `loadFromBlob → fileHandle` flows.
 
 > **Implementation (D-19).** The seam lives in `packages/excalidraw/data/filesystem.ts` and is exported from the package index as `registerFileSystemAdapter`, `FileSystemAdapter` and `DesktopFileHandleLike`. With no adapter registered, `fileOpen` / `fileSave` run the unchanged `browser-fs-access` path; with one registered, they route through it. Verified: the upstream Vitest suite stays green (2 448 tests), the production **web** build still saves, opens and exports (in a browser window with no preload), and a stub adapter registered at runtime receives every open and save.
+>
+> **Implementation (D-20).** The adapter lives in `packages/desktop/src/renderer/fs-adapter.ts` and maps the editor's vocabulary onto the bridge's: MIME-type keys → native `FileFilter`s, a picked file → a `File` with the right `name` / `type` / `lastModified`, a blob → the byte array `fs.save` expects. A cancelled dialog becomes the `AbortError` upstream already treats as a cancellation. The file the editor is given carries a duck-typed desktop handle on its `handle` property — the same property the browser's own file API uses, which is how `loadSceneOrLibraryFromBlob` learns which document a scene is bound to. Its unit tests (22 of them) live next to it in `fs-adapter.test.ts`.
 
 ### 5.3 `DesktopFileHandle` — duck-typing for `appState.fileHandle`
 

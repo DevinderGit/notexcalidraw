@@ -170,7 +170,26 @@ export const fileOpen = async <M extends boolean | undefined = false>(opts: {
   const files = Array.isArray(result) ? result : [result];
 
   const normalized = await Promise.all(
-    files.map((file) => normalizeFile(file)),
+    files.map(async (file) => {
+      const handle = (file as { handle?: unknown }).handle;
+
+      const normalizedFile = await normalizeFile(file);
+
+      // `normalizeFile` recreates the file for `.excalidraw` /
+      // `.excalidrawlib`, which drops the `handle` property the editor reads
+      // to learn which document a scene is bound to
+      // (`loadSceneOrLibraryFromBlob`). The browser path has always lost it
+      // there; the adapter path must not, or an opened scene would never be
+      // bound to its file.
+      if (handle && !(normalizedFile as { handle?: unknown }).handle) {
+        Object.defineProperty(normalizedFile, "handle", {
+          value: handle,
+          configurable: true,
+        });
+      }
+
+      return normalizedFile;
+    }),
   );
 
   if (opts.multiple) {

@@ -1,0 +1,345 @@
+/**
+ * The renderer-side Electron filesystem adapter (D-20).
+ *
+ * It implements the `FileSystemAdapter` seam (PU §5.4) on top of the desktop
+ * bridge, so that **every** file flow in the editor — opening a scene,
+ * saving it, exporting a PNG or an SVG, importing and exporting a library,
+ * inserting an image — goes through a native dialog and the main process's
+ * `fs`, instead of the browser's File System Access API.
+ *
+ * The adapter is deliberately dumb: it owns no file logic. It maps the
+ * editor's vocabulary (MIME-type keys, scene names, blobs) onto the bridge's
+ * vocabulary (native filters, byte arrays, opaque tokens) and back.
+ */
+import { IMAGE_MIME_TYPES, MIME_TYPES } from "@excalidraw/common";
+
+import { blobToArrayBuffer } from "@excalidraw/excalidraw/data/blob";
+
+import type {
+  FileSystemAdapter,
+  OpenOptions,
+  SaveOptions,
+} from "@excalidraw/excalidraw/data/filesystem";
+
+import type {
+  DesktopBridge,
+  FileFilter,
+  OpenResult,
+} from "../shared/bridge-contract";
+
+/**
+ * The file-extension to put in a native filter, per MIME-type key.
+ *
+ * `MIME_TYPES` is keyed by extension, with two exceptions that are *not*
+ * file extensions but upstream's names for "a scene embedded in a PNG/SVG" —
+ * those files are named `*.excalidraw.png` / `*.excalidraw.svg`, so the
+ * extension the file dialog must offer is `png` / `svg`.
+ */
+const FILE_EXTENSION_BY_MIME_KEY: Record<string, string> = {
+  excalidraw: "excalidraw",
+  excalidrawlib: "excalidrawlib",
+  "excalidraw.png": "png",
+  "excalidraw.svg": "svg",
+  ...Object.fromEntries(Object.keys(IMAGE_MIME_TYPES).map((key) => [key, key])),
+};
+
+/**
+ * The filters a scene open/save offers.
+ *
+ * `.excalidraw` is the scene itself; PNG and SVG are the scene-embedded
+ * variants (`*.excalidraw.png`, `*.excalidraw.svg`), which are ordinary
+ * PNG/SVG files as far as the dialog is concerned.
+ */
+export const SCENE_FILE_FILTERS: FileFilter[] = [
+  { name: "Excalidraw files", extensions: ["excalidraw"] },
+  { name: "PNG", extensions: ["png"] },
+  { name: "SVG", extensions: ["svg"] },
+  { name: "All files", extensions: ["*"] },
+];
+
+/**
+ * The filters an image open offers — the image types the editor can insert.
+ */
+export const IMAGE_FILE_FILTERS: FileFilter[] = [
+  {
+    name: "Images",
+    extensions: [
+      ...Object.keys(IMAGE_MIME_TYPES).flatMap((key) =>
+        key === "jpg" ? ["jpg", "jpeg"] : [key],
+      ),
+    ],
+  },
+  { name: "All files", extensions: ["*"] },
+];
+
+/**
+ * The MIME type of a file, from its extension.
+ *
+ * Falls back to a binary type for extensions the editor does not know, which
+ * is what the browser would do with an unknown file.
+ */
+export const mimeFromExtension = (ext: string): string => {
+  const normalized = ext.replace(/^\./, "").toLowerCase();
+
+  if (normalized === "jpeg") {
+    return MIME_TYPES.jpg;
+  }
+
+  const known = MIME_TYPES as Record<string, string | undefined>;
+
+  return known[normalized] ?? MIME_TYPES.binary;
+};
+
+/**
+ * The filters for an open dialog.
+ *
+ * With no extension requested, the editor is opening a *scene* — upstream is
+ * deliberately permissive there ("Be over-permissive until
+ * https://bugs.webkit.org/show_bug.cgi?id=34442 gets resolved. Else, iOS users
+ * cannot open `.excalidraw` files"), so the scene filters are offered.
+ */
+export const buildOpenFilters = (extensions?: string[]): FileFilter[] => {
+  if (!extensions?.length) {
+    return SCENE_FILE_FILTERS;
+  }
+
+  const mapped = extensions
+    .map((key) => FILE_EXTENSION_BY_MIME_KEY[key])
+    .filter((extension): extension is string => !!extension);
+
+  if (!mapped.length) {
+    return SCENE_FILE_FILTERS;
+  }
+
+  const isImageOnly = extensions.every((key) => key in IMAGE_MIME_TYPES);
+
+  return [
+    {
+      name: isImageOnly ? "Images" : "Files",
+      extensions: mapped.flatMap((extension) =>
+        extension === "jpg" ? ["jpg", "jpeg"] : [extension],
+      ),
+    },
+    { name: "All files", extensions: ["*"] },
+  ];
+};
+
+/**
+ * The filters for a save dialog.
+ *
+ * A scene save offers the scene formats; a PNG/SVG export offers only its own
+ * format, so the user cannot save a PNG as something else by accident.
+ */
+export const buildSaveFilters = (extension: string): FileFilter[] => {
+  switch (extension) {
+    case "png":
+    case "excalidraw.png":
+      return [
+        { name: "PNG", extensions: ["png"] },
+        { name: "All files", extensions: ["*"] },
+      ];
+    case "svg":
+    case "excalidraw.svg":
+      return [
+        { name: "SVG", extensions: ["svg"] },
+        { name: "All files", extensions: ["*"] },
+      ];
+    case "excalidrawlib":
+      return [
+        { name: "Excalidraw library files", extensions: ["excalidrawlib"] },
+        { name: "All files", extensions: ["*"] },
+      ];
+    default:
+      return SCENE_FILE_FILTERS;
+  }
+};
+
+/**
+ * The cancellation error the browser's own file API raises when the user
+ * dismisses the dialog.
+ *
+ * Upstream treats an `AbortError` as a benign cancellation — it shows no
+ * toast and logs no error — so the adapter must raise exactly this shape.
+ */
+export const createCancelError = (): DOMException =>
+  new DOMException("The user aborted a request.", "AbortError");
+
+/**
+ * What the adapter remembers about a file it handed to the editor.
+ *
+ * The editor copies the `handle` property off the file it is given (see
+ * `loadSceneOrLibraryFromBlob`), and `normalizeFile` recreates the file for
+ * `.excalidraw`/`.excalidrawlib` — which is why the metadata is also kept
+ * here, keyed by the file itself.
+ */
+export interface HandleMeta {
+  /** Absolute path on disk, as data (never as authority). */
+  path: string;
+  /** File name including extension. */
+  name: string;
+  /** Extension without a leading dot. */
+  ext: string;
+  /** Main-process handle token, when the document is bound to a file. */
+  token: string;
+}
+
+const handleMeta = new WeakMap<File, HandleMeta>();
+
+/**
+ * The metadata the adapter recorded for a file, if any.
+ */
+export const getHandleMeta = (file: File): HandleMeta | undefined =>
+  handleMeta.get(file);
+
+const isDesktopHandle = (
+  handle: unknown,
+): handle is {
+  kind: "file";
+  name: string;
+  isFile: true;
+  isDesktopHandle: true;
+  token: string;
+} =>
+  !!handle &&
+  typeof handle === "object" &&
+  (handle as { isDesktopHandle?: unknown }).isDesktopHandle === true;
+
+/**
+ * The token of a desktop handle, or an empty string when the document is not
+ * bound to a file (or the handle is the browser's own).
+ */
+const tokenOf = (handle: unknown): string =>
+  isDesktopHandle(handle) ? handle.token : "";
+
+/**
+ * Builds the desktop handle the editor treats as "the file this document is
+ * bound to".
+ */
+const createDesktopHandle = (
+  name: string,
+  token: string,
+): FileSystemFileHandle =>
+  ({
+    kind: "file",
+    name,
+    isFile: true,
+    isDesktopHandle: true,
+    token,
+  } as unknown as FileSystemFileHandle);
+
+const getBridge = (): DesktopBridge => {
+  const bridge = window.excalidrawDesktop;
+
+  if (!bridge) {
+    throw new Error(
+      "[desktop] the Electron filesystem adapter needs the desktop bridge",
+    );
+  }
+
+  return bridge;
+};
+
+/**
+ * Reconstructs the `File` the editor expects from a picked file.
+ *
+ * The `name`, the MIME type and the modification time all come from the
+ * file on disk, so the editor sees exactly what it would have seen in the
+ * browser.
+ */
+export const fileFromOpenResult = (
+  result: OpenResult,
+  data: Uint8Array,
+  lastModifiedMs: number,
+): File => {
+  // `slice()` copies into a plain ArrayBuffer, which is what `File` accepts.
+  const file = new File([data.slice()], result.name, {
+    type: mimeFromExtension(result.ext),
+    lastModified: lastModifiedMs,
+  });
+
+  return file;
+};
+
+/**
+ * Creates the adapter that takes over every file flow of the editor.
+ *
+ * The bridge is a parameter so the adapter can be exercised without a
+ * running Electron app; by default it is the one the preload exposed.
+ */
+export const createElectronFileSystemAdapter = (
+  bridge: DesktopBridge = getBridge(),
+): FileSystemAdapter => ({
+  open: async (opts: OpenOptions): Promise<File | File[]> => {
+    const results = await bridge.fs.open({
+      filters: buildOpenFilters(opts.extensions),
+      multiSelections: !!opts.multiple,
+    });
+
+    if (results === null) {
+      // the user dismissed the dialog
+      throw createCancelError();
+    }
+
+    const files: File[] = [];
+
+    for (const result of results) {
+      const { data, lastModifiedMs } = await bridge.fs.readPath(result.path);
+
+      const file = fileFromOpenResult(result, data, lastModifiedMs);
+
+      // The editor reads `file.handle` to learn which document the scene is
+      // bound to (`loadSceneOrLibraryFromBlob`), so the desktop handle goes
+      // there. D-26 extends `fs.readPath` to return the main-process token;
+      // until then the opened document carries no token and the next save
+      // asks for a location.
+      const token = "";
+
+      const meta: HandleMeta = {
+        path: result.path,
+        name: result.name,
+        ext: result.ext,
+        token,
+      };
+
+      handleMeta.set(file, meta);
+
+      Object.defineProperty(file, "handle", {
+        value: createDesktopHandle(result.name, token),
+        configurable: true,
+      });
+
+      Object.defineProperty(file, "__desktopToken", {
+        value: token,
+        configurable: true,
+      });
+
+      files.push(file);
+    }
+
+    return opts.multiple ? files : files[0];
+  },
+
+  save: async (
+    blob: Blob | Promise<Blob>,
+    opts: SaveOptions,
+  ): Promise<FileSystemFileHandle | null> => {
+    // upstream's own helper: it prefers `Blob.arrayBuffer()` and falls back
+    // to a `FileReader`, so it works in every environment the editor runs in.
+    const contents = new Uint8Array(await blobToArrayBuffer(await blob));
+
+    const result = await bridge.fs.save({
+      contents,
+      filters: buildSaveFilters(opts.extension),
+      defaultPath: `${opts.name}.${opts.extension}`,
+      // an existing handle means "overwrite this file silently"
+      token: tokenOf(opts.fileHandle) || undefined,
+    });
+
+    if (result === null) {
+      // the user dismissed the dialog
+      throw createCancelError();
+    }
+
+    return createDesktopHandle(result.name, result.token);
+  },
+});
