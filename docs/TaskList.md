@@ -313,8 +313,8 @@ Estimate scale: **S** ≤ ½ day · **M** ≤ 1–2 days · **L** ≥ 3 days (ag
     - `open()`: `bridge.fs.open({ filters, multiSelections })` → for each result `bridge.fs.readPath(path)` → reconstruct `new File([data], name, { lastModified, type: mimeFromExtension(ext) })` and attach `__desktopToken`/path metadata for handle creation (use a `WeakMap<File, HandleMeta>` keyed by returned File to satisfy loadFromBlob → fileHandle flows in `data/blob.ts` `loadSceneOrLibraryFromBlob`).
   - Unit-test the pure mapping helpers (`mimeFromExtension`, filters builder, cancel-error shape) — see D-36.
 - **AC**:
-  - [ ] Adapter compiles against D-19 interface; pure helpers covered by Vitest.
-  - [ ] `File` reconstruction carries correct `name`/`type`/`lastModified` (asserted in unit tests via Buffer fixtures).
+  - [x] Adapter compiles against D-19 interface; pure helpers covered by Vitest.
+  - [x] `File` reconstruction carries correct `name`/`type`/`lastModified` (asserted in unit tests via Buffer fixtures).
 
 #### D-21 | Main-process fs IPC: dialogs, registry, recent documents
 
