@@ -210,7 +210,7 @@ The pivotal piece of state is **`appState.fileHandle`** (typed `FileSystemFileHa
 - `data/blob.ts` exposes `isImageFileHandle()` to branch on `.excalidraw.png` / `.svg` handles.
 - Library import (`.excalidrawlib`) flows through the same `fileOpen` / `loadSceneOrLibraryFromBlob` machinery, so adapting the seam covers library open/save with no extra work.
 
-**Why this seam is the whole game for desktop:** in Electron, `window.showSaveFilePicker` is unavailable, and the `<input type=file>` fallback yields `File` objects without usable paths (Electron removed `File.path`; `webUtils.getPathForFile` is a partial workaround that still fights the API). Therefore the plan refactors `data/filesystem.ts` into an injectable adapter (task D-19) whose default path is the untouched `browser-fs-access` behavior, and registers an Electron adapter at boot (D-20/D-23) that routes through native dialogs + main-process `fs`. Because every flow funnels through this one module, one adapter covers scenes, PNG/SVG export, libraries, and image insertion simultaneously.
+**Why this seam is the whole game for desktop:** the browser file APIs leave the renderer without a path to work with. Electron _does_ expose `window.showSaveFilePicker` (verified on Electron 45), but it hands back a web `FileSystemFileHandle` rather than a path, and it needs a trusted user gesture — called without one it rejects with `AbortError`. The `<input type=file>` fallback yields `File` objects without usable paths (Electron removed `File.path`; `webUtils.getPathForFile` is a partial workaround that still fights the API). Therefore the plan refactors `data/filesystem.ts` into an injectable adapter (task D-19) whose default path is the untouched `browser-fs-access` behavior, and registers an Electron adapter at boot (D-20/D-23) that routes through native dialogs + main-process `fs`. Because every flow funnels through this one module, one adapter covers scenes, PNG/SVG export, libraries, and image insertion simultaneously.
 
 ### 4.7 Environment variables & external services contract
 
@@ -570,7 +570,7 @@ QA tasks fan in: D-36 (D-20+D-21+D-26), D-37 (D-23+D-25), D-38/D-39 (D-33), D-40
 | --- | --- |
 | **`appState.fileHandle`** | Upstream state field (typed `FileSystemFileHandle \| null`) representing the currently bound document; drives the Save vs Save-As distinction. The desktop adapter satisfies it with a duck-typed handle. |
 | **browser-fs-access** | Upstream dependency abstracting the File System Access API (FSA) with legacy `<input>`/`<a download>` fallbacks; wrapped by `data/filesystem.ts`. |
-| **FSA (File System Access API)** | Chromium API (`showOpenFilePicker`/`showSaveFilePicker`) unavailable in Electron — the root cause of the adapter-seam design. |
+| **FSA (File System Access API)** | Chromium API (`showOpenFilePicker`/`showSaveFilePicker`). Electron 45 exposes it, but it returns a handle rather than a path and needs a trusted gesture — the root cause of the adapter-seam design. |
 | **`app://` privileged protocol** | Custom standard+secure scheme serving the built webapp; registered before `app.whenReady()`; gives the renderer a real origin. |
 | **DesktopBridge** | The frozen IPC contract exposed on `window.excalidrawDesktop` via `contextBridge`; single source of truth in `bridge-contract.ts`. |
 | **HandleRegistry / token** | Main-process, in-memory `Map<token, path>` (16-byte hex tokens) that lets the renderer re-save silently without ever owning path authority. |
