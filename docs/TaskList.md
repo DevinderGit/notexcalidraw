@@ -351,8 +351,8 @@ Estimate scale: **S** ≤ ½ day · **M** ≤ 1–2 days · **L** ≥ 3 days (ag
 - **Do**:
   - In `excalidraw-app/desktop/bootstrap.ts`: `registerFileSystemAdapter(createElectronFileSystemAdapter())` **before** first paint (bootstrap is imported at module top of index.tsx — file-open can only happen post-mount, but register synchronously anyway).
 - **AC**:
-  - [ ] Desktop dev shell: File → Open/Save/Save As all go through native dialogs; web dev server unaffected (adapter absent → legacy path, verified by feature-detect logging).
-  - [ ] Full Vitest suite remains green (adapter is never registered in jsdom tests).
+  - [x] Desktop dev shell: File → Open/Save/Save As all go through native dialogs; web dev server unaffected (adapter absent → legacy path, verified by feature-detect logging).
+  - [x] Full Vitest suite remains green (adapter is never registered in jsdom tests).
 
 #### D-24 | Native application menu
 
