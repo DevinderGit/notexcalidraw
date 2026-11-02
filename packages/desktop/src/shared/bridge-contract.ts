@@ -90,13 +90,20 @@ export interface DesktopRecentFile {
   ts: number;
 }
 
-/** Commands the native application menu can dispatch into the renderer. */
+/**
+ * Commands the native application menu can dispatch into the renderer.
+ *
+ * `file:clearRecents` was added in D-24, when the native menu grew its
+ * "Clear Recent Files" entry. PU §5.3 permits *additions* — no existing
+ * member's name, signature or semantics changed.
+ */
 export type MenuCommandId =
   | "file:new"
   | "file:open"
   | "file:save"
   | "file:saveAs"
   | "file:exportImage"
+  | "file:clearRecents"
   | "help:about";
 
 /**

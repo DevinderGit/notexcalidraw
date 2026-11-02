@@ -40,6 +40,7 @@ This workspace holds everything we build: the Electron main process, the preload
 | D-21 Main-process fs IPC | ✅ done | Native dialogs, the opaque handle registry, the jump list |
 | D-22 `DesktopFileHandle` duck-typing | ✅ done | The handle satisfies every upstream consumer of `appState.fileHandle` |
 | D-23 Adapter wired at boot | ✅ done | The desktop app's file flows all go through native dialogs |
+| D-24 Native application menu | ✅ done | File / Edit / View / Help, with the file commands dispatched to the renderer |
 
 The shell is functional: it boots a window, serves the editor over `app://excalidraw`, and exposes the bridge to the page. What is still missing is the desktop _behaviour_ — the native menu, native file dialogs and file associations all land in Phase 3.
 
@@ -109,6 +110,7 @@ packages/desktop/                     ← this workspace (all new desktop code)
   src/electron/ipc/fs.ts              desktop:fs:* handlers (dialogs, bytes) (D-21)
   src/electron/ipc/handles.ts         the opaque handle registry              (D-21)
   src/electron/security.ts            navigation + permission policy          (D-12)
+  src/electron/menu.ts                the native application menu            (D-24)
   src/electron/                       menu.ts,
                                       ipc/fs.ts                   (lands in D-21…D-24)
   scripts/build-electron.mjs          esbuild bundler (main + preload)     (D-07)
@@ -249,6 +251,24 @@ The renderer runs a full editor that renders **user-supplied hyperlinks on canva
 | Analytics | None. The upstream HTML template loads a legacy Simple Analytics script whenever Vite's `PROD` flag is set — and `vite build` sets that for every mode. The desktop build forces it off (`PROD: false` in the HTML plugin's injected data). The web build is unchanged. |
 
 Verified behaviour (D-12): clicking an `https:` hyperlink opened the OS browser and created **zero** new Electron windows; `window.open("https://…")` was denied as a window; `location.href = "https://…"` left the renderer on `app://excalidraw/index.html`; geolocation and camera requests were denied silently, with no prompt.
+
+### 6.1 The native menu and the keyboard (D-24)
+
+The menu is the app's **single dispatch path** for the commands it owns: a menu accelerator is handled by the native menu, so the page never sees `Ctrl+S` or `Ctrl+O`, and those keys reach the editor as _commands_ instead (D-25 dispatches them to the ActionManager). The **Edit** menu is the exception — the standard roles are there with their accelerators _explicitly cleared_, so the canvas keeps its own undo, copy, paste and select-all, while the menu items still work for the app's text fields.
+
+| Menu | Accelerator | Reaches the editor as |
+| --- | --- | --- |
+| File ▸ New | `Ctrl+N` | `file:new` |
+| File ▸ Open… | `Ctrl+O` | `file:open` |
+| File ▸ Save | `Ctrl+S` | `file:save` |
+| File ▸ Save As… | `Ctrl+Shift+S` | `file:saveAs` |
+| File ▸ Export Image… | `Ctrl+Shift+E` | `file:exportImage` |
+| File ▸ Clear Recent Files | — | `file:clearRecents` |
+| File ▸ Recent Documents | — | an open-with delivery (`desktop:open-files`) |
+| Help ▸ About Excalidraw | — | `help:about`, plus a native message box |
+| Edit ▸ undo / redo / cut / copy / paste / select all | **none** | the canvas keeps them |
+
+Two details worth knowing: the **Recent Documents** submenu lists the documents _this app_ has opened or saved — on Windows, `app.getRecentDocuments()` reads the operating system's own recent-items list, which holds every file the user has opened in any program, so the app keeps its own list instead. And the **View** zoom roles keep their accelerators (`Ctrl+plus`, `Ctrl+minus`, `Ctrl+0`), which zoom the whole window rather than the canvas — the accessibility trade-off the plan asks for.
 
 ## 7. Diff-surface budget
 

@@ -22,6 +22,7 @@ import {
 } from "./protocol";
 import { registerAppIpcHandlers } from "./ipc/app";
 import { registerFsIpcHandlers } from "./ipc/fs";
+import { installApplicationMenu } from "./menu";
 import { applyPermissionPolicy } from "./security";
 import { createMainWindow } from "./windows";
 
@@ -59,7 +60,13 @@ if (!hasSingleInstanceLock) {
     registerAppIpcHandlers();
     registerFsIpcHandlers();
     applyPermissionPolicy();
-    createMainWindow();
+    const win = createMainWindow();
+
+    // The native menu (D-24). It is the app's single dispatch path for the
+    // commands it owns: a menu accelerator is handled by the menu, so the
+    // editor's own in-page shortcuts for those keys are replaced by menu
+    // items that reach the renderer as commands (D-25).
+    installApplicationMenu(win);
   });
 
   app.on("window-all-closed", () => {

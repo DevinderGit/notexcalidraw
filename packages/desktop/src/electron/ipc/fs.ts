@@ -55,12 +55,43 @@ export const authorisePath = (target: string): void => {
 const RECENT_DOCUMENT_EXTENSIONS = new Set([".excalidraw", ".excalidrawlib"]);
 
 /**
- * Adds the documents the user just worked with to the OS jump list.
+ * The documents **this app** has opened or saved, most recent first.
+ *
+ * The operating system keeps a recent-items list of its own, and on Windows
+ * `app.getRecentDocuments()` reads *that* list — which is every file the
+ * user has opened anywhere, not the app's own documents. The app therefore
+ * keeps its own list, and D-28 makes it persistent (the in-app recents).
+ */
+const recentDocuments: string[] = [];
+
+/**
+ * The app's own recent documents, most recent first.
+ */
+export const getRecentDocuments = (): string[] => [...recentDocuments];
+
+/**
+ * Forgets the app's recent documents.
+ */
+export const clearRecentDocuments = (): void => {
+  recentDocuments.length = 0;
+};
+
+/**
+ * Adds the documents the user just worked with to the OS jump list and to
+ * the app's own list.
  */
 const addToRecentDocuments = (paths: string[]): void => {
   for (const target of paths) {
     if (RECENT_DOCUMENT_EXTENSIONS.has(path.extname(target).toLowerCase())) {
       app.addRecentDocument(target);
+
+      const existing = recentDocuments.indexOf(target);
+
+      if (existing !== -1) {
+        recentDocuments.splice(existing, 1);
+      }
+
+      recentDocuments.unshift(target);
     }
   }
 };
