@@ -382,8 +382,8 @@ Estimate scale: **S** ≤ ½ day · **M** ≤ 1–2 days · **L** ≥ 3 days (ag
       - `file:new` → confirm modal (upstream `ClearCanvas` semantics: reuse `DefaultItems.ClearCanvas` handler logic) — clears scene, resets `appState.fileHandle`;
     - document-state reporter: subscribe to `useExcalidrawSetAppState`-derived dirty/name (dirty = elements-version delta or fileHandle-less unsaved edits; simplest correct proxy: `appState` change events since last save — implement via `useEffect` on `useExcalidrawElements`+`appState` snapshot hash, debounce 500 ms) → `bridge.setDocumentState({ name: appState.name || null, dirty })`.
 - **AC**:
-  - [ ] All five file-menu commands produce identical behavior to their in-app menu-item counterparts (compare side-by-side in dev shell).
-  - [ ] Title bar reflects `name`/dirty (D-11 end-to-end).
+  - [x] All five file-menu commands produce identical behavior to their in-app menu-item counterparts (compare side-by-side in dev shell).
+  - [x] Title bar reflects `name`/dirty (D-11 end-to-end).
 
 #### D-26 | Open-with integration (associations → scene load)
 
