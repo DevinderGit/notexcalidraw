@@ -129,10 +129,7 @@ excalidraw-app/desktop/               ← renderer-side bootstrap glue       (D-
   menuCommands.tsx                    native menu → ActionManager          (D-25)
 ```
 
-`bootstrap.ts` registers the Electron filesystem adapter (D-23), which is why
-it reaches into `packages/desktop/src/renderer/fs-adapter.ts` — the adapter is
-desktop-owned code, and the app is the only thing that installs it. The web
-build never runs the module, so it keeps the browser's own file handling.
+`bootstrap.ts` registers the Electron filesystem adapter (D-23), which is why it reaches into `packages/desktop/src/renderer/fs-adapter.ts` — the adapter is desktop-owned code, and the app is the only thing that installs it. The web build never runs the module, so it keeps the browser's own file handling.
 
 ## 4. Development commands
 
