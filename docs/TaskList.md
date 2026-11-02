@@ -365,8 +365,8 @@ Estimate scale: **S** ≤ ½ day · **M** ≤ 1–2 days · **L** ≥ 3 days (ag
     - **Help**: About (custom dialog via IPC → renderer alert-free native `dialog.showMessageBox`), Open Excalidraw Docs (external, https-allowlisted).
   - Every click sends `win.webContents.send("desktop:menu", <MenuCommandId>)`; renderer subscription from D-25 dispatches.
 - **AC**:
-  - [ ] Menu renders with correct accelerators; each command id arrives at the renderer (log-verified in dev shell).
-  - [ ] No accelerator collides with in-canvas shortcuts (Ctrl+S/Ctrl+O are upstream-bound to load/save actions — menu consumes them; in-page handlers must be the single dispatch path: document resolution).
+  - [x] Menu renders with correct accelerators; each command id arrives at the renderer (log-verified in dev shell).
+  - [x] No accelerator collides with in-canvas shortcuts (Ctrl+S/Ctrl+O are upstream-bound to load/save actions — menu consumes them; in-page handlers must be the single dispatch path: document resolution).
 
 #### D-25 | Renderer menu-command dispatch → ActionManager
 
