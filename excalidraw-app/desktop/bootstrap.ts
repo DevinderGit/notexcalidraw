@@ -6,6 +6,9 @@
  * import never runs, and Vite keeps the module in a separate chunk that is never
  * fetched — so the web bundle's critical path is unchanged.
  */
+import { registerFileSystemAdapter } from "@excalidraw/excalidraw";
+
+import { createElectronFileSystemAdapter } from "../../packages/desktop/src/renderer/fs-adapter";
 
 /**
  * The `source` written into exported `.excalidraw` files.
@@ -20,9 +23,20 @@ const UPSTREAM_EXPORT_SOURCE = "https://excalidraw.com";
 export const bootstrapDesktop = () => {
   window.EXCALIDRAW_EXPORT_SOURCE = UPSTREAM_EXPORT_SOURCE;
 
-  // D-23: register the Electron filesystem adapter, so every file open / save /
-  // export flow goes through native dialogs. Needs D-20's
-  // `createElectronFileSystemAdapter`.
+  // Take over every file flow — open, save, PNG/SVG export, library
+  // import/export, image insertion — with the Electron adapter, so they all
+  // go through a native dialog and the main process's `fs` instead of the
+  // browser's File System Access API (PU §5.4, D-19…D-21).
+  //
+  // Registered synchronously, before the first paint: the editor cannot open
+  // a file before it mounts, but a registration that lands late would let the
+  // first file action slip through to the browser path.
+  registerFileSystemAdapter(createElectronFileSystemAdapter());
+
+  // The feature detect: this line is printed only when the desktop adapter
+  // is in place. A web build never runs this module, so the line's absence
+  // is the proof that the web app keeps the browser behaviour.
+  console.info("[desktop] the Electron filesystem adapter is registered");
 
   // D-25: install the native-menu command listener and the document-state
   // reporter (document name + dirty flag → the window title).

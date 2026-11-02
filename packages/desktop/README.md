@@ -39,6 +39,7 @@ This workspace holds everything we build: the Electron main process, the preload
 | D-20 `ElectronFileSystemAdapter` | ✅ done | The renderer-side adapter over the bridge, with unit tests |
 | D-21 Main-process fs IPC | ✅ done | Native dialogs, the opaque handle registry, the jump list |
 | D-22 `DesktopFileHandle` duck-typing | ✅ done | The handle satisfies every upstream consumer of `appState.fileHandle` |
+| D-23 Adapter wired at boot | ✅ done | The desktop app's file flows all go through native dialogs |
 
 The shell is functional: it boots a window, serves the editor over `app://excalidraw`, and exposes the bridge to the page. What is still missing is the desktop _behaviour_ — the native menu, native file dialogs and file associations all land in Phase 3.
 
@@ -127,6 +128,11 @@ excalidraw-app/desktop/               ← renderer-side bootstrap glue       (D-
   woff2-local-plugin.ts               local-font build plugin              (D-18)
   menuCommands.tsx                    native menu → ActionManager          (D-25)
 ```
+
+`bootstrap.ts` registers the Electron filesystem adapter (D-23), which is why
+it reaches into `packages/desktop/src/renderer/fs-adapter.ts` — the adapter is
+desktop-owned code, and the app is the only thing that installs it. The web
+build never runs the module, so it keeps the browser's own file handling.
 
 ## 4. Development commands
 
