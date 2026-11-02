@@ -41,6 +41,7 @@ This workspace holds everything we build: the Electron main process, the preload
 | D-22 `DesktopFileHandle` duck-typing | ✅ done | The handle satisfies every upstream consumer of `appState.fileHandle` |
 | D-23 Adapter wired at boot | ✅ done | The desktop app's file flows all go through native dialogs |
 | D-24 Native application menu | ✅ done | File / Edit / View / Help, with the file commands dispatched to the renderer |
+| D-25 Menu-command dispatch | ✅ done | The menu's commands drive the editor, and the title follows the document |
 
 The shell is functional: it boots a window, serves the editor over `app://excalidraw`, and exposes the bridge to the page. What is still missing is the desktop _behaviour_ — the native menu, native file dialogs and file associations all land in Phase 3.
 
@@ -130,6 +131,20 @@ excalidraw-app/desktop/               ← renderer-side bootstrap glue       (D-
   woff2-local-plugin.ts               local-font build plugin              (D-18)
   menuCommands.tsx                    native menu → ActionManager          (D-25)
 ```
+
+### The menu dispatcher (D-25)
+
+`menuCommands.tsx` is mounted from `excalidraw-app/components/AppMainMenu.tsx` — the one place inside the editor where the Excalidraw provider is available, so the action manager and the app state resolve. It renders nothing; it turns the native menu's commands into editor actions, mirroring the in-app menu items exactly:
+
+| Command | What happens |
+| --- | --- |
+| `file:open` | the overwrite confirmation (when the scene is not empty), then load |
+| `file:save` | save to the bound file, or ask for a location when there is none |
+| `file:saveAs` | ask for a location and write the scene |
+| `file:exportImage` | open the image export dialog |
+| `file:new` | the clear-canvas confirmation, then a fresh scene |
+
+It also reports the document state to the main process, which is what puts the `•` in the window title: the document is _dirty_ when the scene differs from the one that was last written to a file.
 
 `bootstrap.ts` registers the Electron filesystem adapter (D-23), which is why it reaches into `packages/desktop/src/renderer/fs-adapter.ts` — the adapter is desktop-owned code, and the app is the only thing that installs it. The web build never runs the module, so it keeps the browser's own file handling.
 
