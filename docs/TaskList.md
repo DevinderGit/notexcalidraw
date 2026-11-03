@@ -395,9 +395,9 @@ Estimate scale: **S** ≤ ½ day · **M** ≤ 1–2 days · **L** ≥ 3 days (ag
   - Renderer (`menuCommands.tsx` or `bootstrap.ts`): for each path → `bridge.fs.readPath` → `File` → `loadSceneOrLibraryFromBlob(blob, localAppState, localElements)` (already exported from `@excalidraw/excalidraw`) → if scene non-empty, run the existing `openConfirmModal` overwrite flow → `updateScene`/`excalidrawAPI.updateScene({ elements, appState })` mirroring `loadFileToCanvas` behavior (`components/App.tsx` L12133 as reference semantics; do NOT modify App.tsx for this — the API surface (`updateScene` + `resetFileHandle` via `saveAsJSON` return) is sufficient).
   - Set `appState.fileHandle` for the loaded document by minting a token: extend `desktop:fs:readPath` to optionally register the path in `HandleRegistry` and return the token (open-from-association must enable subsequent Ctrl+S silent saves).
 - **AC**:
-  - [ ] Double-clicking `foo.excalidraw` on the dev machine (dev-registered via `electron-builder --dir` install or manual `ftype` registration) opens the scene; Ctrl+S saves silently to the same path.
-  - [ ] Launching a second instance with a file forwards it to the running window; scene loads with confirm modal when canvas non-empty.
-  - [ ] `.excalidrawlib` double-click imports into the library (blob routing already branches on `isValidLibrary`).
+  - [x] Double-clicking `foo.excalidraw` on the dev machine (dev-registered via `electron-builder --dir` install or manual `ftype` registration) opens the scene; Ctrl+S saves silently to the same path.
+  - [x] Launching a second instance with a file forwards it to the running window; scene loads with confirm modal when canvas non-empty.
+  - [x] `.excalidrawlib` double-click imports into the library (blob routing already branches on `isValidLibrary`).
 
 #### D-27 | Close-flow guard (dirty state → native confirm)
 
