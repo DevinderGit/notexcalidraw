@@ -146,11 +146,16 @@ export interface DesktopBridge {
      *
      * The main process refuses paths it has not authorised, so this cannot be
      * used to read arbitrary files off the disk.
+     *
+     * The result carries the **token** of the file: the main process minted
+     * one for every path it let the renderer read, and handing it back with
+     * the next save overwrites that file in place, with no dialog (D-26).
      */
     readPath(path: string): Promise<{
       data: Uint8Array;
       name: string;
       lastModifiedMs: number;
+      token?: string;
     }>;
   };
   /** native menu → renderer command dispatch */

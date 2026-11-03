@@ -2,6 +2,7 @@ import { ipcMain, nativeTheme, BrowserWindow } from "electron";
 
 import { applyDocumentState } from "../windows";
 import { openExternalUrl } from "../security";
+import { takeStartupFiles } from "../argv";
 
 import type { DesktopTheme } from "../../shared/bridge-contract";
 
@@ -41,6 +42,12 @@ export const registerAppIpcHandlers = (): void => {
 
   ipcMain.handle("desktop:app:theme", (_event, theme) => {
     applyTheme(theme);
+  });
+
+  // The files the app was launched with (D-26). The renderer pulls them
+  // once, at boot; after that they are gone.
+  ipcMain.handle("desktop:app:startupFiles", () => {
+    return takeStartupFiles();
   });
 
   // The renderer may only ask the operating system to open a link; the

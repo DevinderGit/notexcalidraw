@@ -42,6 +42,7 @@ This workspace holds everything we build: the Electron main process, the preload
 | D-23 Adapter wired at boot | ✅ done | The desktop app's file flows all go through native dialogs |
 | D-24 Native application menu | ✅ done | File / Edit / View / Help, with the file commands dispatched to the renderer |
 | D-25 Menu-command dispatch | ✅ done | The menu's commands drive the editor, and the title follows the document |
+| D-26 Open-with integration | ✅ done | A file the shell hands the app is opened and bound to it |
 
 The shell is functional: it boots a window, serves the editor over `app://excalidraw`, and exposes the bridge to the page. What is still missing is the desktop _behaviour_ — the native menu, native file dialogs and file associations all land in Phase 3.
 
@@ -145,6 +146,12 @@ excalidraw-app/desktop/               ← renderer-side bootstrap glue       (D-
 | `file:new` | the clear-canvas confirmation, then a fresh scene |
 
 It also reports the document state to the main process, which is what puts the `•` in the window title: the document is _dirty_ when the scene differs from the one that was last written to a file.
+
+### Opening a file the shell hands over (D-26)
+
+`argv.ts` collects the files the app was launched with: Windows passes the path of a double-clicked file, so the arguments are filtered by extension and by existence — the executable, the app directory in development and any flags are left alone. The files reach the renderer two ways: `getStartupFiles()` when the app boots, and `onOpenFiles()` when a second instance hands its file to the running window.
+
+A scene is opened through the **editor's own** open action, so it gets the same confirmation, the same embedded images and the same file handle as a scene opened from the menu; a library file is imported into the library. The handle carries the token the main process minted for the file, which is what makes the next `Ctrl+S` overwrite that file in place — with no dialog.
 
 `bootstrap.ts` registers the Electron filesystem adapter (D-23), which is why it reaches into `packages/desktop/src/renderer/fs-adapter.ts` — the adapter is desktop-owned code, and the app is the only thing that installs it. The web build never runs the module, so it keeps the browser's own file handling.
 

@@ -261,6 +261,79 @@ export const fileFromOpenResult = (
 };
 
 /**
+ * Attaches the desktop handle to a file.
+ *
+ * The editor reads `file.handle` to learn which document a scene is bound to
+ * (`loadSceneOrLibraryFromBlob`), so the desktop handle goes there. The
+ * handle carries the main-process token, which is what lets the next save
+ * overwrite the file in place, with no dialog.
+ */
+const attachDesktopHandle = (file: File, meta: HandleMeta): File => {
+  handleMeta.set(file, meta);
+
+  Object.defineProperty(file, "handle", {
+    value: createDesktopHandle(meta.name, meta.token),
+    configurable: true,
+  });
+
+  Object.defineProperty(file, "__desktopToken", {
+    value: meta.token,
+    configurable: true,
+  });
+
+  return file;
+};
+
+/**
+ * Reads a file the app already knows about — one the operating system
+ * handed it, or one the user picked (D-26).
+ *
+ * The result is a `File` the editor can load, with the desktop handle
+ * attached, so the document that comes out of it is bound to the file on
+ * disk.
+ */
+export const readDesktopFile = async (
+  bridge: DesktopBridge,
+  path: string,
+): Promise<File> => {
+  const { data, name, lastModifiedMs, token } = await bridge.fs.readPath(path);
+
+  const extension = name.slice(name.lastIndexOf("."));
+
+  return attachDesktopHandle(
+    fileFromOpenResult(
+      {
+        path,
+        name,
+        ext: extension.startsWith(".") ? extension.slice(1) : extension,
+        lastModifiedMs,
+        size: data.length,
+      },
+      data,
+      lastModifiedMs,
+    ),
+    { path, name, ext: extension, token: token ?? "" },
+  );
+};
+
+/**
+ * A file the app should open next, instead of asking the user for one.
+ *
+ * The operating system can hand the app a file (a double-clicked scene, D-26).
+ * Queuing it lets the *editor's own* open flow deal with it — the same action,
+ * the same confirmation, the same file handle — instead of the shell
+ * re-implementing the scene loading.
+ */
+let queuedFile: File | null = null;
+
+/**
+ * Queues a file for the next open.
+ */
+export const queueDesktopFile = (file: File): void => {
+  queuedFile = file;
+};
+
+/**
  * Creates the adapter that takes over every file flow of the editor.
  *
  * The bridge is a parameter so the adapter can be exercised without a
@@ -270,6 +343,14 @@ export const createElectronFileSystemAdapter = (
   bridge: DesktopBridge = getBridge(),
 ): FileSystemAdapter => ({
   open: async (opts: OpenOptions): Promise<File | File[]> => {
+    if (queuedFile) {
+      const file = queuedFile;
+
+      queuedFile = null;
+
+      return opts.multiple ? [file] : file;
+    }
+
     const results = await bridge.fs.open({
       filters: buildOpenFilters(opts.extensions),
       multiSelections: !!opts.multiple,
@@ -283,37 +364,18 @@ export const createElectronFileSystemAdapter = (
     const files: File[] = [];
 
     for (const result of results) {
-      const { data, lastModifiedMs } = await bridge.fs.readPath(result.path);
+      const { data, lastModifiedMs, token } = await bridge.fs.readPath(
+        result.path,
+      );
 
-      const file = fileFromOpenResult(result, data, lastModifiedMs);
-
-      // The editor reads `file.handle` to learn which document the scene is
-      // bound to (`loadSceneOrLibraryFromBlob`), so the desktop handle goes
-      // there. D-26 extends `fs.readPath` to return the main-process token;
-      // until then the opened document carries no token and the next save
-      // asks for a location.
-      const token = "";
-
-      const meta: HandleMeta = {
-        path: result.path,
-        name: result.name,
-        ext: result.ext,
-        token,
-      };
-
-      handleMeta.set(file, meta);
-
-      Object.defineProperty(file, "handle", {
-        value: createDesktopHandle(result.name, token),
-        configurable: true,
-      });
-
-      Object.defineProperty(file, "__desktopToken", {
-        value: token,
-        configurable: true,
-      });
-
-      files.push(file);
+      files.push(
+        attachDesktopHandle(fileFromOpenResult(result, data, lastModifiedMs), {
+          path: result.path,
+          name: result.name,
+          ext: result.ext,
+          token: token ?? "",
+        }),
+      );
     }
 
     return opts.multiple ? files : files[0];

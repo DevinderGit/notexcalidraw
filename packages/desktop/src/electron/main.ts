@@ -21,7 +21,8 @@ import {
   resolveWebappRoot,
 } from "./protocol";
 import { registerAppIpcHandlers } from "./ipc/app";
-import { registerFsIpcHandlers } from "./ipc/fs";
+import { authorisePath, registerFsIpcHandlers } from "./ipc/fs";
+import { collectFilesFromArgv, setStartupFiles } from "./argv";
 import { installApplicationMenu } from "./menu";
 import { applyPermissionPolicy } from "./security";
 import { createMainWindow } from "./windows";
@@ -42,10 +43,22 @@ const hasSingleInstanceLock = app.requestSingleInstanceLock();
 if (!hasSingleInstanceLock) {
   app.quit();
 } else {
-  app.on("second-instance", () => {
+  app.on("second-instance", (_event, argv) => {
     const [win] = BrowserWindow.getAllWindows();
 
+    // A second launch with a file open hands it to the running window
+    // (D-26), the same way a double-clicked file does.
+    const files = collectFilesFromArgv(argv);
+
     if (win) {
+      if (files.length) {
+        // The files came from the operating system, so the renderer may
+        // read them.
+        files.forEach((file) => authorisePath(file));
+
+        win.webContents.send("desktop:open-files", files);
+      }
+
       if (win.isMinimized()) {
         win.restore();
       }
@@ -61,6 +74,16 @@ if (!hasSingleInstanceLock) {
     registerFsIpcHandlers();
     applyPermissionPolicy();
     const win = createMainWindow();
+
+    // The files the app was launched with — a double-clicked `.excalidraw`
+    // (D-26). The renderer picks them up once, at boot.
+    const launched = collectFilesFromArgv(process.argv);
+
+    // The files came from the operating system, so the renderer may read
+    // them.
+    launched.forEach((file) => authorisePath(file));
+
+    setStartupFiles(launched);
 
     // The native menu (D-24). It is the app's single dispatch path for the
     // commands it owns: a menu accelerator is handled by the menu, so the

@@ -177,12 +177,20 @@ const bridge: DesktopBridge = {
 
       const file = (
         typeof result === "object" && result !== null ? result : {}
-      ) as { data?: unknown; name?: unknown; lastModifiedMs?: unknown };
+      ) as {
+        data?: unknown;
+        name?: unknown;
+        lastModifiedMs?: unknown;
+        token?: unknown;
+      };
+
+      const token = sanitizePath(file.token);
 
       return {
         data: sanitizeContents(file.data),
         name: sanitizePath(file.name),
         lastModifiedMs: Number(file.lastModifiedMs) || 0,
+        ...(token ? { token } : {}),
       };
     },
   },

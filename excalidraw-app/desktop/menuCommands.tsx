@@ -17,6 +17,7 @@
  */
 import { useCallback, useEffect, useRef } from "react";
 
+import { MIME_TYPES } from "@excalidraw/common";
 import { getSceneVersion } from "@excalidraw/element";
 import {
   actionLoadScene,
@@ -25,6 +26,7 @@ import {
 } from "@excalidraw/excalidraw/actions/actionExport";
 import { activeConfirmDialogAtom } from "@excalidraw/excalidraw/components/ActiveConfirmDialog";
 import {
+  useApp,
   useExcalidrawActionManager,
   useExcalidrawAppState,
   useExcalidrawElements,
@@ -34,6 +36,12 @@ import { openConfirmModal } from "@excalidraw/excalidraw/components/OverwriteCon
 import Trans from "@excalidraw/excalidraw/components/Trans";
 import { useSetAtom } from "@excalidraw/excalidraw/editor-jotai";
 import { useI18n } from "@excalidraw/excalidraw/i18n";
+import { loadSceneOrLibraryFromBlob } from "@excalidraw/excalidraw/index";
+
+import {
+  queueDesktopFile,
+  readDesktopFile,
+} from "../../packages/desktop/src/renderer/fs-adapter";
 
 import type { MenuCommandId } from "../../packages/desktop/src/shared/bridge-contract";
 
@@ -59,6 +67,7 @@ export const DesktopMenuCommands: React.FC = () => {
   const elements = useExcalidrawElements();
   const appState = useExcalidrawAppState();
   const setActiveConfirmDialog = useSetAtom(activeConfirmDialogAtom);
+  const app = useApp();
 
   /** The same flow as the in-app "Open" item (DefaultItems.LoadScene). */
   const handleOpen = useCallback(async () => {
@@ -145,6 +154,100 @@ export const DesktopMenuCommands: React.FC = () => {
     return bridge.onMenuCommand((command) => {
       handlerRef.current(command);
     });
+  }, []);
+
+  /**
+   * Opens a file the operating system handed the app (D-26).
+   *
+   * A scene goes through the editor's *own* open action, so it gets the same
+   * confirmation, the same file handle and the same embedded images as a scene
+   * opened from the menu. A library is imported into the library, the way the
+   * library menu does it.
+   */
+  const openDesktopPath = useCallback(
+    async (path: string) => {
+      const bridge = window.excalidrawDesktop;
+
+      if (!bridge) {
+        return;
+      }
+
+      const file = await readDesktopFile(bridge, path);
+
+      const loaded = await loadSceneOrLibraryFromBlob(file, appState, elements);
+
+      if (loaded.type === MIME_TYPES.excalidrawlib) {
+        await app.library.updateLibrary({
+          libraryItems: file,
+          merge: true,
+          openLibraryMenu: true,
+        });
+
+        return;
+      }
+
+      if (
+        elements.length &&
+        !(await openConfirmModal({
+          title: t("overwriteConfirm.modal.loadFromFile.title"),
+          actionLabel: t("overwriteConfirm.modal.loadFromFile.button"),
+          color: "warning",
+          description: (
+            <Trans
+              i18nKey="overwriteConfirm.modal.loadFromFile.description"
+              bold={(text) => <strong>{text}</strong>}
+              br={() => <br />}
+            />
+          ),
+        }))
+      ) {
+        return;
+      }
+
+      // The editor's own action does the loading — the file is queued so the
+      // open flow picks it up instead of showing a dialog.
+      queueDesktopFile(file);
+
+      actionManager.executeAction(actionLoadScene);
+    },
+    [actionManager, app, appState, elements, t],
+  );
+
+  /**
+   * The files the app was launched with, and the ones a second instance
+   * sends (D-26).
+   *
+   * The subscription is set up once: the files the app was started with are
+   * pulled **once**, and the handler is kept in a ref so that a re-render
+   * cannot tear the pull down before it resolves.
+   */
+  const openPathRef = useRef(openDesktopPath);
+
+  openPathRef.current = openDesktopPath;
+
+  useEffect(() => {
+    const bridge = window.excalidrawDesktop;
+
+    if (!bridge) {
+      return;
+    }
+
+    const openPaths = async (paths: string[]) => {
+      for (const path of paths) {
+        await openPathRef.current(path);
+      }
+    };
+
+    const unsubscribe = bridge.onOpenFiles((paths) => {
+      void openPaths(paths);
+    });
+
+    // The files the app was started with — a double-clicked scene.
+    void bridge.getStartupFiles().then((paths) => {
+      void openPaths(paths);
+    });
+
+    return unsubscribe;
   }, []);
 
   /**

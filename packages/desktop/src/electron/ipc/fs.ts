@@ -302,10 +302,16 @@ export const registerFsIpcHandlers = (): void => {
 
     const stat = await fs.stat(target);
 
+    // The path was authorised to be read, so the document can be bound to
+    // it: the token lets the next save overwrite the file in place, with no
+    // dialog (D-26).
+    const token = handleRegistry.register(target);
+
     return {
       data: new Uint8Array(data),
       name: path.basename(target),
       lastModifiedMs: stat.mtimeMs,
+      token,
     };
   });
 };
