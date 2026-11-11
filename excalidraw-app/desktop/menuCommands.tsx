@@ -59,6 +59,38 @@ const NO_HANDLE = Symbol("no-handle");
  */
 const DOCUMENT_STATE_DEBOUNCE_MS = 500;
 
+/**
+ * Waits for the desktop bootstrap to have registered the Electron filesystem
+ * adapter.
+ *
+ * The app entry point (`excalidraw-app/index.tsx`) loads the bootstrap
+ * through a **dynamic** import, so it can land *after* the editor has already
+ * mounted — in the Vite dev server it reliably does, because the dev build
+ * resolves the whole `@excalidraw/excalidraw` module graph on demand.
+ *
+ * Until the adapter is registered, every file flow falls back to the
+ * browser's own picker (`data/filesystem.ts` takes the legacy path when no
+ * adapter is registered). The browser picker needs a trusted user gesture,
+ * and a native-menu command arrives over IPC — which is not a user gesture —
+ * so the flow fails with a `SecurityError`. It fails *silently*, because
+ * upstream treats an aborted open as a cancellation.
+ *
+ * Importing the bootstrap module here waits for that same registration: the
+ * module registry hands back the very import the entry point started, and the
+ * adapter is registered synchronously when the module is evaluated.
+ *
+ * A bootstrap that cannot be loaded is reported and then let through — the
+ * file flow fails on the browser path, which is a clearer failure than
+ * waiting forever.
+ */
+const whenDesktopAdapterReady = async (): Promise<void> => {
+  try {
+    await import("./bootstrap");
+  } catch (error) {
+    console.error("[desktop] the desktop bootstrap could not be loaded", error);
+  }
+};
+
 export const DesktopMenuCommands: React.FC = () => {
   const { t } = useI18n();
 
@@ -86,12 +118,20 @@ export const DesktopMenuCommands: React.FC = () => {
         ),
       }))
     ) {
+      // The editor's open action goes through the filesystem adapter, so it
+      // must not run before the adapter is in place.
+      await whenDesktopAdapterReady();
+
       actionManager.executeAction(actionLoadScene);
     }
   }, [actionManager, elements, t]);
 
   /** Save to the bound file, or ask where to put it when there is none. */
-  const handleSave = useCallback(() => {
+  const handleSave = useCallback(async () => {
+    // The editor's save action goes through the filesystem adapter, so it
+    // must not run before the adapter is in place.
+    await whenDesktopAdapterReady();
+
     if (actionManager.isActionEnabled(actionSaveToActiveFile)) {
       actionManager.executeAction(actionSaveToActiveFile);
     } else {
@@ -100,7 +140,9 @@ export const DesktopMenuCommands: React.FC = () => {
   }, [actionManager]);
 
   /** The same flow as the in-app "Save to disk" item. */
-  const handleSaveAs = useCallback(() => {
+  const handleSaveAs = useCallback(async () => {
+    await whenDesktopAdapterReady();
+
     actionManager.executeAction(actionSaveFileToDisk);
   }, [actionManager]);
 
@@ -126,10 +168,10 @@ export const DesktopMenuCommands: React.FC = () => {
         void handleOpen();
         break;
       case "file:save":
-        handleSave();
+        void handleSave();
         break;
       case "file:saveAs":
-        handleSaveAs();
+        void handleSaveAs();
         break;
       case "file:exportImage":
         handleExportImage();
@@ -171,6 +213,13 @@ export const DesktopMenuCommands: React.FC = () => {
       if (!bridge) {
         return;
       }
+
+      // The desktop bootstrap registers the Electron filesystem adapter
+      // through a dynamic import, which can land after the editor has
+      // mounted. The editor's own open action goes through the adapter, so
+      // until it is registered the action would fall through to the browser's
+      // file picker — which needs a user gesture and fails silently.
+      await whenDesktopAdapterReady();
 
       const file = await readDesktopFile(bridge, path);
 
