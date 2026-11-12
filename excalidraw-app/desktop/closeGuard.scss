@@ -1,0 +1,13 @@
+// The close prompt (D-27).
+//
+// The dialog itself is upstream's own `Dialog` — only the row of buttons is
+// ours, so it lines up with the other confirmations in the editor.
+.excalidraw {
+  .desktop-close-dialog {
+    &__buttons {
+      display: flex;
+      column-gap: 0.5rem;
+      justify-content: flex-end;
+    }
+  }
+}

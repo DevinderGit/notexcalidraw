@@ -43,16 +43,9 @@ import {
   readDesktopFile,
 } from "../../packages/desktop/src/renderer/fs-adapter";
 
-import type { MenuCommandId } from "../../packages/desktop/src/shared/bridge-contract";
+import { DesktopCloseGuard } from "./closeGuard";
 
-/**
- * A marker for "no document is bound to a file yet".
- *
- * `appState.fileHandle` starts out `null`, which is also what it is when the
- * document is not bound to anything — the marker tells the two apart, so the
- * first render is not mistaken for a save.
- */
-const NO_HANDLE = Symbol("no-handle");
+import type { MenuCommandId } from "../../packages/desktop/src/shared/bridge-contract";
 
 /**
  * How long the document state is allowed to lag behind the scene.
@@ -302,41 +295,100 @@ export const DesktopMenuCommands: React.FC = () => {
   /**
    * The document state the window title shows.
    *
-   * The document is *dirty* when the scene differs from the one that was last
-   * written to a file. The scene version is the version counter the editor
-   * keeps for exactly this purpose, and a change of the bound file means the
-   * document was just saved.
+   * The document is *dirty* when the scene differs from the baseline: the
+   * scene the editor was given when it finished loading, or the scene that
+   * was last written to a file. The scene version is the version counter the
+   * editor keeps for exactly this purpose, and a change of the bound file
+   * means the document was just saved.
    */
   const sceneVersion = getSceneVersion(elements);
   const fileHandle = appState.fileHandle;
   const name = appState.name || null;
 
   const savedVersionRef = useRef<number | null>(null);
-  const lastHandleRef = useRef<unknown>(NO_HANDLE);
+  const lastHandleRef = useRef<unknown>(undefined);
+
+  /**
+   * Whether the document has unsaved changes.
+   *
+   * The close guard (D-27) reads it when the user closes the window, so it
+   * is kept in a ref rather than in the render: the answer has to be the one
+   * that is true *now*, not the one that was true when the component last
+   * rendered.
+   */
+  const dirtyRef = useRef(false);
+
+  /** What was last reported to the main process. */
+  const reportedRef = useRef<{ name: string | null; dirty: boolean } | null>(
+    null,
+  );
 
   useEffect(() => {
-    if (fileHandle !== lastHandleRef.current) {
-      // The document was written to a file: what is on screen is what is on
-      // disk.
+    if (appState.isLoading) {
+      // The editor is still restoring the scene it was given: the first
+      // render happens before that scene is in place. The scene that is
+      // about to arrive is not an edit, so there is nothing to compare and
+      // nothing to report.
+      return;
+    }
+
+    if (savedVersionRef.current === null) {
+      // The scene the editor was given is in place now. This is the baseline
+      // the document is compared against — everything that happens after it
+      // is an edit.
+      savedVersionRef.current = sceneVersion;
+      lastHandleRef.current = fileHandle;
+    } else if (fileHandle !== lastHandleRef.current) {
+      // The document was written to a file, or a file was opened: what is
+      // on screen is what is on disk.
       lastHandleRef.current = fileHandle;
       savedVersionRef.current = sceneVersion;
     }
-  }, [fileHandle, sceneVersion]);
 
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      window.excalidrawDesktop?.setDocumentState({
-        name,
-        dirty: savedVersionRef.current !== sceneVersion,
-      });
-    }, DOCUMENT_STATE_DEBOUNCE_MS);
+    const dirty = savedVersionRef.current !== sceneVersion;
+
+    dirtyRef.current = dirty;
+
+    const report = () => {
+      reportedRef.current = { name, dirty };
+
+      window.excalidrawDesktop?.setDocumentState({ name, dirty });
+    };
+
+    const reported = reportedRef.current;
+
+    if (!reported || reported.dirty !== dirty) {
+      // The dirty flag decides whether the window may close without asking,
+      // so a change of that flag is reported **at once**.
+      //
+      // A debounced report would be wrong here: the debounce timer is reset
+      // by every scene change, so while a drawing is in progress the flag
+      // would never be reported at all — and the main process would go on
+      // believing that a document which is being drawn is still clean. The
+      // close prompt would then never appear (D-27).
+      report();
+
+      return;
+    }
+
+    // The rest of the state — the document name — changes rarely, so it may
+    // wait for the debounce.
+    const timer = setTimeout(report, DOCUMENT_STATE_DEBOUNCE_MS);
 
     return () => {
       clearTimeout(timer);
     };
     // The bound file is a dependency of its own: a save does not change the
-    // scene, but it does change whether the document is dirty.
-  }, [name, sceneVersion, fileHandle]);
+    // scene, but it does change whether the document is dirty. The loading
+    // state is one too: it is when the scene the editor was given lands.
+  }, [name, sceneVersion, fileHandle, appState.isLoading]);
 
-  return null;
+  /** Whether the document has unsaved changes — read on demand. */
+  const isDirty = useCallback(() => dirtyRef.current, []);
+
+  // The close guard (D-27). It asks the user what to do when the window is
+  // closed with unsaved changes, and it saves the document itself when the
+  // answer is "save" — the editor's action manager lives here, in the
+  // renderer, and the save has to be *awaited* before the window may go.
+  return <DesktopCloseGuard isDirty={isDirty} save={handleSave} />;
 };

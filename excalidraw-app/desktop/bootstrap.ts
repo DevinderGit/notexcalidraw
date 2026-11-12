@@ -41,7 +41,12 @@ export const bootstrapDesktop = () => {
   // D-25: install the native-menu command listener and the document-state
   // reporter (document name + dirty flag → the window title).
 
-  // D-27: install the close-flow confirmation handler.
+  // D-27: the close-flow confirmation handler is installed by the editor
+  // itself — `desktop/closeGuard.tsx`, mounted inside the Excalidraw
+  // provider by `desktop/menuCommands.tsx`. It cannot be installed here: the
+  // handler has to reach the editor's actions, because answering "save" means
+  // saving the document, and the save has to be awaited before the window may
+  // close.
 };
 
 bootstrapDesktop();

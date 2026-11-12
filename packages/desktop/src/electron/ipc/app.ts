@@ -1,6 +1,7 @@
 import { ipcMain, nativeTheme, BrowserWindow } from "electron";
 
 import { applyDocumentState } from "../windows";
+import { setDocumentDirty } from "../close-guard";
 import { openExternalUrl } from "../security";
 import { takeStartupFiles } from "../argv";
 
@@ -34,10 +35,16 @@ export const registerAppIpcHandlers = (): void => {
       return;
     }
 
+    const dirty = state?.dirty === true;
+
     applyDocumentState(win, {
       name: typeof state?.name === "string" ? state.name : null,
-      dirty: state?.dirty === true,
+      dirty,
     });
+
+    // The close guard (D-27) needs the same flag: it decides whether the
+    // window may close without asking the user first.
+    setDocumentDirty(win, dirty);
   });
 
   ipcMain.handle("desktop:app:theme", (_event, theme) => {

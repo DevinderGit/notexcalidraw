@@ -7,11 +7,14 @@ import {
   createElectronFileSystemAdapter,
   fileFromOpenResult,
   getHandleMeta,
+  getSaveSeq,
   IMAGE_FILE_FILTERS,
   mimeFromExtension,
+  onSaveOutcome,
   SCENE_FILE_FILTERS,
 } from "./fs-adapter";
 
+import type { SaveOutcome } from "./fs-adapter";
 import type { DesktopBridge, OpenResult } from "../shared/bridge-contract";
 
 const bytes = (content: string): Uint8Array<ArrayBuffer> => {
@@ -361,5 +364,121 @@ describe("the adapter", () => {
         description: "Excalidraw file",
       }),
     ).rejects.toMatchObject({ name: "AbortError" });
+  });
+});
+
+describe("the save outcome", () => {
+  it("announces that the file was written", async () => {
+    const { bridge } = createFakeBridge();
+
+    const adapter = createElectronFileSystemAdapter(bridge);
+
+    const outcomes: SaveOutcome[] = [];
+    const unsubscribe = onSaveOutcome((outcome) => outcomes.push(outcome));
+
+    await adapter.save(new Blob([bytes("hello")]), {
+      name: "drawing",
+      extension: "excalidraw",
+      description: "Excalidraw file",
+    });
+
+    unsubscribe();
+
+    expect(outcomes).toHaveLength(1);
+    expect(outcomes[0].saved).toBe(true);
+  });
+
+  it("announces that nothing was written when the user dismisses the dialog", async () => {
+    const { bridge } = createFakeBridge({ saved: null });
+
+    const adapter = createElectronFileSystemAdapter(bridge);
+
+    const outcomes: SaveOutcome[] = [];
+    const unsubscribe = onSaveOutcome((outcome) => outcomes.push(outcome));
+
+    await expect(
+      adapter.save(new Blob([bytes("hello")]), {
+        name: "drawing",
+        extension: "excalidraw",
+        description: "Excalidraw file",
+      }),
+    ).rejects.toMatchObject({ name: "AbortError" });
+
+    unsubscribe();
+
+    expect(outcomes).toHaveLength(1);
+    expect(outcomes[0].saved).toBe(false);
+  });
+
+  it("numbers the saves by the order they started, not by the order they settled", async () => {
+    // The close guard (D-27) waits for *its own* save. A save that was
+    // already in flight must not be mistaken for it, so the number is
+    // claimed when the save starts, not when it settles.
+    const releases: Array<() => void> = [];
+
+    const bridge = {
+      isDesktop: true,
+      platform: "win32",
+      appVersion: "0.0.0-test",
+      fs: {
+        open: async () => [],
+        readPath: async () => ({
+          data: bytes("{}"),
+          name: "drawing.excalidraw",
+          lastModifiedMs: 0,
+        }),
+        save: async () => {
+          await new Promise<void>((resolve) => {
+            releases.push(resolve);
+          });
+
+          return {
+            path: "C:\\scenes\\out.excalidraw",
+            name: "out.excalidraw",
+            token: "tok-1",
+          };
+        },
+      },
+    } as unknown as DesktopBridge;
+
+    const adapter = createElectronFileSystemAdapter(bridge);
+
+    const outcomes: SaveOutcome[] = [];
+    const unsubscribe = onSaveOutcome((outcome) => outcomes.push(outcome));
+
+    const first = adapter.save(new Blob([bytes("one")]), {
+      name: "first",
+      extension: "excalidraw",
+      description: "Excalidraw file",
+    });
+
+    const second = adapter.save(new Blob([bytes("two")]), {
+      name: "second",
+      extension: "excalidraw",
+      description: "Excalidraw file",
+    });
+
+    const firstSeq = getSaveSeq() - 1;
+    const secondSeq = getSaveSeq();
+
+    // Wait for both writes to reach the bridge.
+    for (let i = 0; i < 100 && releases.length < 2; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+
+    // The second save lands first.
+    releases[1]();
+    await second;
+
+    releases[0]();
+    await first;
+
+    unsubscribe();
+
+    expect(outcomes.map((outcome) => outcome.seq)).toEqual([
+      secondSeq,
+      firstSeq,
+    ]);
+    expect(outcomes.every((outcome) => outcome.saved)).toBe(true);
   });
 });

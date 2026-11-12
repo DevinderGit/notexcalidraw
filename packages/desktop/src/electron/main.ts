@@ -23,6 +23,7 @@ import {
 import { registerAppIpcHandlers } from "./ipc/app";
 import { authorisePath, registerFsIpcHandlers } from "./ipc/fs";
 import { collectFilesFromArgv, setStartupFiles } from "./argv";
+import { installCloseGuard, registerCloseGuardIpc } from "./close-guard";
 import { installApplicationMenu } from "./menu";
 import { applyPermissionPolicy } from "./security";
 import { createMainWindow } from "./windows";
@@ -72,8 +73,13 @@ if (!hasSingleInstanceLock) {
     registerAppProtocol(resolveWebappRoot());
     registerAppIpcHandlers();
     registerFsIpcHandlers();
+    registerCloseGuardIpc();
     applyPermissionPolicy();
     const win = createMainWindow();
+
+    // The close guard (D-27). It is installed before anything can close the
+    // window, so that a document with unsaved changes is never lost.
+    installCloseGuard(win);
 
     // The files the app was launched with — a double-clicked `.excalidraw`
     // (D-26). The renderer picks them up once, at boot.

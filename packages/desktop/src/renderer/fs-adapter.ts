@@ -317,6 +317,67 @@ export const readDesktopFile = async (
 };
 
 /**
+ * How a save ended.
+ */
+export interface SaveOutcome {
+  /** Whether the file was actually written. */
+  saved: boolean;
+  /**
+   * The sequence number of the save, assigned when the save **started**.
+   *
+   * The number is what lets a listener tell its own save from another one:
+   * a save that was already in flight when the listener armed carries a
+   * lower number, so it cannot be mistaken for the save it is waiting for.
+   */
+  seq: number;
+}
+
+/** The number of the last save that started. */
+let saveSeq = 0;
+
+const saveOutcomeListeners = new Set<(outcome: SaveOutcome) => void>();
+
+/**
+ * The sequence number of the last save that started.
+ *
+ * Read this *before* starting a save, then wait for the outcome with the
+ * higher number — see {@link onSaveOutcome}.
+ */
+export const getSaveSeq = (): number => saveSeq;
+
+/**
+ * Subscribes to the outcome of every save.
+ *
+ * The close flow (D-27) needs to know that the file has really been written
+ * before the window may go. The editor's save action is fire-and-forget —
+ * `executeAction` does not await it — so the write is observed here, where it
+ * actually happens.
+ */
+export const onSaveOutcome = (
+  listener: (outcome: SaveOutcome) => void,
+): (() => void) => {
+  saveOutcomeListeners.add(listener);
+
+  return () => {
+    saveOutcomeListeners.delete(listener);
+  };
+};
+
+/**
+ * Announces how a save ended.
+ */
+const publishSaveOutcome = (outcome: SaveOutcome): void => {
+  saveOutcomeListeners.forEach((listener) => {
+    try {
+      listener(outcome);
+    } catch (error) {
+      // A broken listener must not break the save.
+      console.error("[desktop] a save-outcome listener failed", error);
+    }
+  });
+};
+
+/**
  * A file the app should open next, instead of asking the user for one.
  *
  * The operating system can hand the app a file (a double-clicked scene, D-26).
@@ -385,23 +446,37 @@ export const createElectronFileSystemAdapter = (
     blob: Blob | Promise<Blob>,
     opts: SaveOptions,
   ): Promise<FileSystemFileHandle | null> => {
-    // upstream's own helper: it prefers `Blob.arrayBuffer()` and falls back
-    // to a `FileReader`, so it works in every environment the editor runs in.
-    const contents = new Uint8Array(await blobToArrayBuffer(await blob));
+    // The number is claimed before the first `await`, so the order of the
+    // numbers is the order in which the saves started.
+    const seq = ++saveSeq;
 
-    const result = await bridge.fs.save({
-      contents,
-      filters: buildSaveFilters(opts.extension),
-      defaultPath: `${opts.name}.${opts.extension}`,
-      // an existing handle means "overwrite this file silently"
-      token: tokenOf(opts.fileHandle) || undefined,
-    });
+    try {
+      // upstream's own helper: it prefers `Blob.arrayBuffer()` and falls back
+      // to a `FileReader`, so it works in every environment the editor runs in.
+      const contents = new Uint8Array(await blobToArrayBuffer(await blob));
 
-    if (result === null) {
-      // the user dismissed the dialog
-      throw createCancelError();
+      const result = await bridge.fs.save({
+        contents,
+        filters: buildSaveFilters(opts.extension),
+        defaultPath: `${opts.name}.${opts.extension}`,
+        // an existing handle means "overwrite this file silently"
+        token: tokenOf(opts.fileHandle) || undefined,
+      });
+
+      if (result === null) {
+        // the user dismissed the dialog
+        throw createCancelError();
+      }
+
+      publishSaveOutcome({ saved: true, seq });
+
+      return createDesktopHandle(result.name, result.token);
+    } catch (error) {
+      // The save did not happen: the user dismissed the dialog, or the write
+      // failed. Either way there is nothing on disk to close over.
+      publishSaveOutcome({ saved: false, seq });
+
+      throw error;
     }
-
-    return createDesktopHandle(result.name, result.token);
   },
 });
