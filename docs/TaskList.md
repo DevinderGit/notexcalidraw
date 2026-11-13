@@ -407,9 +407,9 @@ Estimate scale: **S** ≤ ½ day · **M** ≤ 1–2 days · **L** ≥ 3 days (ag
   - Negotiation options: **Save** → dispatch `file:save`/`file:saveAs` menu command and await save-settled signal (adapter acks via `desktop:app:saved` IPC), then allow close; **Discard** → `win.destroy()`; **Cancel** → abort close (`event.preventDefault()`).
   - Edge cases: collab `pauseSave("collaboration")` locks must not block close (flush + proceed); scene with zero elements and no edits must close without prompting (dirty=false).
 - **AC**:
-  - [ ] Draw → close → prompt appears; Save completes before window destruction (file verified on disk).
-  - [ ] Clean scene → close is instant, no prompt.
-  - [ ] Cancel aborts; app state intact.
+  - [x] Draw → close → prompt appears; Save completes before window destruction (file verified on disk).
+  - [x] Clean scene → close is instant, no prompt.
+  - [x] Cancel aborts; app state intact.
 
 #### D-28 | In-app recent files
 
