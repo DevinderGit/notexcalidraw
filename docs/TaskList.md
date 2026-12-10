@@ -429,8 +429,8 @@ Estimate scale: **S** ≤ ½ day · **M** ≤ 1–2 days · **L** ≥ 3 days (ag
   - Verify (fix adapter if needed, no library edits): ImageExportDialog → PNG with `exportEmbedScene` on/off; SVG export; `.excalidraw.svg` re-open; clipboard export paths (no dialog, unaffected); library save (`saveLibraryAsJSON`) and library import; `defaultPath` derives from `appState.name` (upstream `DEFAULT_FILENAME` fallback) and extension auto-append.
   - Add default-path polish in adapter: remember last used directory per extension family in `localStorage["excalidraw-desktop-lastDir"]` and pass `defaultPath: join(lastDir, filename)` through to main (upgrade UX without touching upstream).
 - **AC**:
-  - [ ] Matrix of 8 flows (PNG embed on/off, SVG embed on/off, re-open each, library save/import) passes in desktop dev shell.
-  - [ ] Save dialogs open in the last-used directory; filename defaults to scene name.
+  - [x] Matrix of 8 flows (PNG embed on/off, SVG embed on/off, re-open each, library save/import) passes in desktop dev shell.
+  - [x] Save dialogs open in the last-used directory; filename defaults to scene name.
 
 ### Phase 4 — Windows packaging & distribution
 
