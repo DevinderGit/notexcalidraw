@@ -419,8 +419,8 @@ Estimate scale: **S** ≤ ½ day · **M** ≤ 1–2 days · **L** ≥ 3 days (ag
   - Writers: adapter open/save success paths (renderer side, D-20) push entries.
   - Readers: menu Recent submenu (main pulls via the contract member `bridge.getRecentFiles()` — channel `desktop:menu:recent` — then rebuilds the `Menu` with submenu items that send `desktop:open-files`-style path loads through D-26 machinery) + optional in-app list under the app main menu (AppMainMenu `DropdownMenuItem` group rendering `name` + relative time; click → same load path).
 - **AC**:
-  - [ ] Open/save cycles produce a correct, deduped, LRU-capped list.
-  - [ ] Menu Recent → click → scene loads (path still exists); stale path → graceful error toast, entry retained (user may reconnect drive) — document choice.
+  - [x] Open/save cycles produce a correct, deduped, LRU-capped list.
+  - [x] Menu Recent → click → scene loads (path still exists); stale path → graceful error toast, entry retained (user may reconnect drive) — document choice.
 
 #### D-29 | Export & library flows to disk (verification + defaultPath polish)
 
