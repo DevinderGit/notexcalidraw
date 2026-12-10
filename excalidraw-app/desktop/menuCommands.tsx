@@ -17,7 +17,6 @@
  */
 import { useCallback, useEffect, useRef } from "react";
 
-import { MIME_TYPES } from "@excalidraw/common";
 import { getSceneVersion } from "@excalidraw/element";
 import {
   actionLoadScene,
@@ -26,7 +25,6 @@ import {
 } from "@excalidraw/excalidraw/actions/actionExport";
 import { activeConfirmDialogAtom } from "@excalidraw/excalidraw/components/ActiveConfirmDialog";
 import {
-  useApp,
   useExcalidrawActionManager,
   useExcalidrawAppState,
   useExcalidrawElements,
@@ -36,14 +34,10 @@ import { openConfirmModal } from "@excalidraw/excalidraw/components/OverwriteCon
 import Trans from "@excalidraw/excalidraw/components/Trans";
 import { useSetAtom } from "@excalidraw/excalidraw/editor-jotai";
 import { useI18n } from "@excalidraw/excalidraw/i18n";
-import { loadSceneOrLibraryFromBlob } from "@excalidraw/excalidraw/index";
-
-import {
-  queueDesktopFile,
-  readDesktopFile,
-} from "../../packages/desktop/src/renderer/fs-adapter";
 
 import { DesktopCloseGuard } from "./closeGuard";
+import { useDesktopFileLoader, whenDesktopAdapterReady } from "./fileLoader";
+import { clearRecentFiles, syncRecentFilesToMain } from "./recentFiles";
 
 import type { MenuCommandId } from "../../packages/desktop/src/shared/bridge-contract";
 
@@ -51,38 +45,6 @@ import type { MenuCommandId } from "../../packages/desktop/src/shared/bridge-con
  * How long the document state is allowed to lag behind the scene.
  */
 const DOCUMENT_STATE_DEBOUNCE_MS = 500;
-
-/**
- * Waits for the desktop bootstrap to have registered the Electron filesystem
- * adapter.
- *
- * The app entry point (`excalidraw-app/index.tsx`) loads the bootstrap
- * through a **dynamic** import, so it can land *after* the editor has already
- * mounted — in the Vite dev server it reliably does, because the dev build
- * resolves the whole `@excalidraw/excalidraw` module graph on demand.
- *
- * Until the adapter is registered, every file flow falls back to the
- * browser's own picker (`data/filesystem.ts` takes the legacy path when no
- * adapter is registered). The browser picker needs a trusted user gesture,
- * and a native-menu command arrives over IPC — which is not a user gesture —
- * so the flow fails with a `SecurityError`. It fails *silently*, because
- * upstream treats an aborted open as a cancellation.
- *
- * Importing the bootstrap module here waits for that same registration: the
- * module registry hands back the very import the entry point started, and the
- * adapter is registered synchronously when the module is evaluated.
- *
- * A bootstrap that cannot be loaded is reported and then let through — the
- * file flow fails on the browser path, which is a clearer failure than
- * waiting forever.
- */
-const whenDesktopAdapterReady = async (): Promise<void> => {
-  try {
-    await import("./bootstrap");
-  } catch (error) {
-    console.error("[desktop] the desktop bootstrap could not be loaded", error);
-  }
-};
 
 export const DesktopMenuCommands: React.FC = () => {
   const { t } = useI18n();
@@ -92,7 +54,6 @@ export const DesktopMenuCommands: React.FC = () => {
   const elements = useExcalidrawElements();
   const appState = useExcalidrawAppState();
   const setActiveConfirmDialog = useSetAtom(activeConfirmDialogAtom);
-  const app = useApp();
 
   /** The same flow as the in-app "Open" item (DefaultItems.LoadScene). */
   const handleOpen = useCallback(async () => {
@@ -172,8 +133,12 @@ export const DesktopMenuCommands: React.FC = () => {
       case "file:new":
         handleNew();
         break;
+      case "file:clearRecents":
+        // The recent files (D-28). The main process has already emptied its
+        // mirror; the list itself belongs to the renderer.
+        clearRecentFiles();
+        break;
       default:
-        // `file:clearRecents` belongs to the recent-files store (D-28), and
         // `help:about` is answered by the main process with a native box.
         break;
     }
@@ -192,68 +157,26 @@ export const DesktopMenuCommands: React.FC = () => {
   }, []);
 
   /**
-   * Opens a file the operating system handed the app (D-26).
+   * The recent files (D-28).
+   *
+   * The list belongs to the renderer — it lives in the app's `localStorage` —
+   * but the native Recent submenu is built by the main process, so the list
+   * is handed over as soon as the app is up.
+   */
+  useEffect(() => {
+    syncRecentFilesToMain();
+  }, []);
+
+  /**
+   * Opens a file the operating system handed the app (D-26), or one the user
+   * picked from the recent files (D-28).
    *
    * A scene goes through the editor's *own* open action, so it gets the same
    * confirmation, the same file handle and the same embedded images as a scene
    * opened from the menu. A library is imported into the library, the way the
    * library menu does it.
    */
-  const openDesktopPath = useCallback(
-    async (path: string) => {
-      const bridge = window.excalidrawDesktop;
-
-      if (!bridge) {
-        return;
-      }
-
-      // The desktop bootstrap registers the Electron filesystem adapter
-      // through a dynamic import, which can land after the editor has
-      // mounted. The editor's own open action goes through the adapter, so
-      // until it is registered the action would fall through to the browser's
-      // file picker — which needs a user gesture and fails silently.
-      await whenDesktopAdapterReady();
-
-      const file = await readDesktopFile(bridge, path);
-
-      const loaded = await loadSceneOrLibraryFromBlob(file, appState, elements);
-
-      if (loaded.type === MIME_TYPES.excalidrawlib) {
-        await app.library.updateLibrary({
-          libraryItems: file,
-          merge: true,
-          openLibraryMenu: true,
-        });
-
-        return;
-      }
-
-      if (
-        elements.length &&
-        !(await openConfirmModal({
-          title: t("overwriteConfirm.modal.loadFromFile.title"),
-          actionLabel: t("overwriteConfirm.modal.loadFromFile.button"),
-          color: "warning",
-          description: (
-            <Trans
-              i18nKey="overwriteConfirm.modal.loadFromFile.description"
-              bold={(text) => <strong>{text}</strong>}
-              br={() => <br />}
-            />
-          ),
-        }))
-      ) {
-        return;
-      }
-
-      // The editor's own action does the loading — the file is queued so the
-      // open flow picks it up instead of showing a dialog.
-      queueDesktopFile(file);
-
-      actionManager.executeAction(actionLoadScene);
-    },
-    [actionManager, app, appState, elements, t],
-  );
+  const openDesktopPath = useDesktopFileLoader();
 
   /**
    * The files the app was launched with, and the ones a second instance

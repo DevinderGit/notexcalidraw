@@ -276,6 +276,15 @@ const bridge: DesktopBridge = {
 
     return Array.isArray(result) ? result.map(sanitizeRecentFile) : [];
   },
+
+  setRecentFiles: (files) => {
+    // The main process mirrors the list, because the native Recent submenu
+    // is built there (D-28).
+    ipcRenderer.send(
+      "desktop:menu:recent:set",
+      Array.isArray(files) ? files.map(sanitizeRecentFile) : [],
+    );
+  },
 };
 
 contextBridge.exposeInMainWorld("excalidrawDesktop", bridge);

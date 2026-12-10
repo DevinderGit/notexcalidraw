@@ -10,6 +10,8 @@ import { registerFileSystemAdapter } from "@excalidraw/excalidraw";
 
 import { createElectronFileSystemAdapter } from "../../packages/desktop/src/renderer/fs-adapter";
 
+import { startRecordingRecentFiles } from "./recentFiles";
+
 /**
  * The `source` written into exported `.excalidraw` files.
  *
@@ -47,6 +49,11 @@ export const bootstrapDesktop = () => {
   // handler has to reach the editor's actions, because answering "save" means
   // saving the document, and the save has to be awaited before the window may
   // close.
+
+  // D-28: start recording the files the app opens and saves, so that the
+  // recent-files list fills itself. Every file flow of the editor goes
+  // through the Electron adapter, so the adapter is what reports them.
+  startRecordingRecentFiles();
 };
 
 bootstrapDesktop();

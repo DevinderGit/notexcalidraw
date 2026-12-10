@@ -2,10 +2,15 @@ import { ipcMain, nativeTheme, BrowserWindow } from "electron";
 
 import { applyDocumentState } from "../windows";
 import { setDocumentDirty } from "../close-guard";
+import { getRecentFiles, setRecentFiles } from "../recent";
+import { refreshApplicationMenu } from "../menu";
 import { openExternalUrl } from "../security";
 import { takeStartupFiles } from "../argv";
 
-import type { DesktopTheme } from "../../shared/bridge-contract";
+import type {
+  DesktopRecentFile,
+  DesktopTheme,
+} from "../../shared/bridge-contract";
 
 /**
  * App-level IPC handlers — the ones that drive the native chrome rather than
@@ -25,6 +30,40 @@ export const applyTheme = (theme: unknown): void => {
       : "system";
 
   nativeTheme.themeSource = value;
+};
+
+/**
+ * The recent files, as they arrive from the renderer.
+ *
+ * The renderer is sandboxed, so nothing it sends is taken at face value: a
+ * malformed entry is dropped rather than shown in the menu.
+ */
+const sanitizeRecentFiles = (value: unknown): DesktopRecentFile[] => {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+
+  return value.flatMap((entry): DesktopRecentFile[] => {
+    if (typeof entry !== "object" || entry === null) {
+      return [];
+    }
+
+    const file = entry as Partial<DesktopRecentFile>;
+
+    if (typeof file.path !== "string" || !file.path) {
+      return [];
+    }
+
+    return [
+      {
+        path: file.path,
+        name: typeof file.name === "string" ? file.name : file.path,
+        ext: typeof file.ext === "string" ? file.ext : "",
+        ts:
+          typeof file.ts === "number" && Number.isFinite(file.ts) ? file.ts : 0,
+      },
+    ];
+  });
 };
 
 export const registerAppIpcHandlers = (): void => {
@@ -61,5 +100,26 @@ export const registerAppIpcHandlers = (): void => {
   // allowlist is applied here, in the main process.
   ipcMain.handle("desktop:shell:openExternal", (_event, url) => {
     void openExternalUrl(typeof url === "string" ? url : "");
+  });
+
+  // The recent files (D-28). The list itself belongs to the renderer; the
+  // main process keeps a mirror of it, because the native Recent submenu is
+  // built here.
+  ipcMain.handle("desktop:menu:recent", () => {
+    return getRecentFiles();
+  });
+
+  ipcMain.on("desktop:menu:recent:set", (event, files: unknown) => {
+    const win = BrowserWindow.fromWebContents(event.sender);
+
+    if (!win) {
+      return;
+    }
+
+    setRecentFiles(sanitizeRecentFiles(files));
+
+    // The Recent submenu is built from the mirror, so the menu has to be
+    // rebuilt whenever the list changes.
+    refreshApplicationMenu(win);
   });
 };

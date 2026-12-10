@@ -42,6 +42,8 @@ export const STORAGE_KEYS = {
   LOCAL_STORAGE_COLLAB: "excalidraw-collab",
   LOCAL_STORAGE_THEME: "excalidraw-theme",
   LOCAL_STORAGE_DEBUG: "excalidraw-debug",
+  // The documents the desktop app opened or saved (D-28).
+  LOCAL_STORAGE_DESKTOP_RECENT_FILES: "excalidraw-desktop-recentFiles",
   VERSION_DATA_STATE: "version-dataState",
   VERSION_FILES: "version-files",
 

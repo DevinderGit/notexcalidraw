@@ -1,6 +1,7 @@
 import { app, Menu, dialog, shell } from "electron";
 
-import { clearRecentDocuments, getRecentDocuments } from "./ipc/fs";
+import { clearRecentDocuments } from "./ipc/fs";
+import { clearRecentFiles, getRecentFiles } from "./recent";
 
 import type { MenuItemConstructorOptions, BrowserWindow } from "electron";
 
@@ -69,25 +70,27 @@ const showAboutBox = async (win: BrowserWindow): Promise<void> => {
  *
  * The entries are the documents **this app** has opened or saved — not the
  * operating system's own recent-items list, which on Windows holds every file
- * the user has opened anywhere (D-28 makes the list persistent and adds the
- * in-app recents beside it).
+ * the user has opened anywhere.
+ *
+ * The list is the renderer's (D-28 keeps it in the app's `localStorage`);
+ * the main process holds a mirror of it, which the renderer hands over.
  */
 const buildRecentSubmenu = (
   win: BrowserWindow,
 ): MenuItemConstructorOptions[] => {
-  const recent = getRecentDocuments();
+  const recent = getRecentFiles();
 
   if (!recent.length) {
     return [{ label: "No Recent Documents", enabled: false }];
   }
 
-  return recent.map((target) => ({
-    label: target,
+  return recent.map((file) => ({
+    label: file.path,
     // Clicking a recent document opens it, through the same open-with
     // delivery the second-instance flow uses (D-26).
     click: () => {
       if (!win.isDestroyed()) {
-        win.webContents.send(OPEN_FILES_CHANNEL, [target]);
+        win.webContents.send(OPEN_FILES_CHANNEL, [file.path]);
       }
     },
   }));
@@ -120,7 +123,11 @@ export const buildApplicationMenu = (win: BrowserWindow): Menu => {
           click: () => {
             app.clearRecentDocuments();
             clearRecentDocuments();
+            clearRecentFiles();
+            // The list itself belongs to the renderer, so it is told to
+            // clear its own copy (D-28).
             sendCommand(win, "file:clearRecents");
+            refreshApplicationMenu(win);
           },
         },
         { type: "separator" },

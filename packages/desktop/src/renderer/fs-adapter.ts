@@ -21,6 +21,8 @@ import type {
   SaveOptions,
 } from "@excalidraw/excalidraw/data/filesystem";
 
+import { reportRecentFile } from "./recent-files";
+
 import type {
   DesktopBridge,
   FileFilter,
@@ -71,6 +73,18 @@ export const IMAGE_FILE_FILTERS: FileFilter[] = [
   },
   { name: "All files", extensions: ["*"] },
 ];
+
+/**
+ * The extension of a path, without the dot.
+ *
+ * Windows paths use backslashes, so the separator is handled both ways.
+ */
+export const extensionOf = (path: string): string => {
+  const name = path.split(/[\\/]/).pop() ?? path;
+  const dot = name.lastIndexOf(".");
+
+  return dot > 0 ? name.slice(dot + 1).toLowerCase() : "";
+};
 
 /**
  * The MIME type of a file, from its extension.
@@ -409,6 +423,14 @@ export const createElectronFileSystemAdapter = (
 
       queuedFile = null;
 
+      // The file was handed to the app by the operating system (D-26), so it
+      // belongs in the recent files just as much as one the user picked.
+      const meta = getHandleMeta(file);
+
+      if (meta) {
+        reportRecentFile({ path: meta.path, name: meta.name, ext: meta.ext });
+      }
+
       return opts.multiple ? [file] : file;
     }
 
@@ -428,6 +450,12 @@ export const createElectronFileSystemAdapter = (
       const { data, lastModifiedMs, token } = await bridge.fs.readPath(
         result.path,
       );
+
+      reportRecentFile({
+        path: result.path,
+        name: result.name,
+        ext: result.ext,
+      });
 
       files.push(
         attachDesktopHandle(fileFromOpenResult(result, data, lastModifiedMs), {
@@ -467,6 +495,12 @@ export const createElectronFileSystemAdapter = (
         // the user dismissed the dialog
         throw createCancelError();
       }
+
+      reportRecentFile({
+        path: result.path,
+        name: result.name,
+        ext: extensionOf(result.path),
+      });
 
       publishSaveOutcome({ saved: true, seq });
 

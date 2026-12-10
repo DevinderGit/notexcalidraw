@@ -180,6 +180,24 @@ export interface DesktopBridge {
   onOpenFiles(handler: (paths: string[]) => void): () => void;
   /** open-with delivery, cold start: renderer pulls once during bootstrap (D-26) */
   getStartupFiles(): Promise<string[]>;
-  /** main pulls in-app recents when rebuilding the native Recent submenu (D-24/D-28) */
+  /**
+   * The recent files, as the main process has them (D-24/D-28).
+   *
+   * The list itself belongs to the renderer; the main process mirrors it (see
+   * `setRecentFiles`), because the native Recent submenu is built there.
+   */
   getRecentFiles(): Promise<DesktopRecentFile[]>;
+  /**
+   * Hands the renderer's recent-files list to the main process (D-28).
+   *
+   * Added after the contract was frozen in D-10. PU §5.3 permits *additions* —
+   * "new capabilities are added, never reshaped" — and no existing member is
+   * changed by this one.
+   *
+   * The recent files are kept by the renderer (they live in the app's
+   * `localStorage`, beside the rest of the app state), but the **native**
+   * Recent submenu is built by the main process — so the renderer hands its
+   * list over, and the main process mirrors it.
+   */
+  setRecentFiles(files: DesktopRecentFile[]): void;
 }

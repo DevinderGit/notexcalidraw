@@ -14,6 +14,7 @@ import type { Theme } from "@excalidraw/element/types";
 import { LanguageList } from "../app-language/LanguageList";
 import { isExcalidrawPlusSignedUser } from "../app_constants";
 import { DesktopMenuCommands } from "../desktop/menuCommands";
+import { DesktopRecentFiles } from "../desktop/recentFilesMenu";
 
 import { saveDebugState } from "./DebugCanvas";
 
@@ -34,6 +35,9 @@ export const AppMainMenu: React.FC<{
       <DesktopMenuCommands />
       <MainMenu>
         <MainMenu.DefaultItems.LoadScene />
+        {/* The documents the app opened or saved (D-28). It renders nothing
+            until there is something to show. */}
+        <DesktopRecentFiles />
         <MainMenu.DefaultItems.SaveToActiveFile />
         <MainMenu.DefaultItems.Export />
         <MainMenu.DefaultItems.SaveAsImage />
