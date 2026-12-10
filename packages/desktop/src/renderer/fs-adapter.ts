@@ -21,6 +21,14 @@ import type {
   SaveOptions,
 } from "@excalidraw/excalidraw/data/filesystem";
 
+import {
+  directoryOf,
+  extensionFamily,
+  joinPath,
+  LAST_DIRECTORY_STORAGE_KEY,
+  parseLastDirectories,
+  serializeLastDirectories,
+} from "./last-directory";
 import { reportRecentFile } from "./recent-files";
 
 import type {
@@ -254,6 +262,49 @@ const getBridge = (): DesktopBridge => {
 };
 
 /**
+ * The folder the user last saved this kind of file in (D-29).
+ */
+const lastDirectoryFor = (extension: string): string => {
+  try {
+    const directories = parseLastDirectories(
+      localStorage.getItem(LAST_DIRECTORY_STORAGE_KEY),
+    );
+
+    return directories[extensionFamily(extension)] ?? "";
+  } catch {
+    // A storage that refuses to be read must not break the save.
+    return "";
+  }
+};
+
+/**
+ * Remembers the folder a file was just written to (D-29).
+ */
+const rememberLastDirectory = (extension: string, path: string): void => {
+  const directory = directoryOf(path);
+
+  if (!directory) {
+    return;
+  }
+
+  try {
+    const directories = parseLastDirectories(
+      localStorage.getItem(LAST_DIRECTORY_STORAGE_KEY),
+    );
+
+    directories[extensionFamily(extension)] = directory;
+
+    localStorage.setItem(
+      LAST_DIRECTORY_STORAGE_KEY,
+      serializeLastDirectories(directories),
+    );
+  } catch (error) {
+    // The directory memory is a convenience, not a promise.
+    console.error("[desktop] the last directory could not be stored", error);
+  }
+};
+
+/**
  * Reconstructs the `File` the editor expects from a picked file.
  *
  * The `name`, the MIME type and the modification time all come from the
@@ -483,10 +534,18 @@ export const createElectronFileSystemAdapter = (
       // to a `FileReader`, so it works in every environment the editor runs in.
       const contents = new Uint8Array(await blobToArrayBuffer(await blob));
 
+      const fileName = `${opts.name}.${opts.extension}`;
+
       const result = await bridge.fs.save({
         contents,
         filters: buildSaveFilters(opts.extension),
-        defaultPath: `${opts.name}.${opts.extension}`,
+        // The dialog opens where the user last saved this kind of file
+        // (D-29), with the name the editor asked for.
+        defaultPath: joinPath(
+          lastDirectoryFor(opts.extension),
+          fileName,
+          bridge.platform,
+        ),
         // an existing handle means "overwrite this file silently"
         token: tokenOf(opts.fileHandle) || undefined,
       });
@@ -495,6 +554,8 @@ export const createElectronFileSystemAdapter = (
         // the user dismissed the dialog
         throw createCancelError();
       }
+
+      rememberLastDirectory(opts.extension, result.path);
 
       reportRecentFile({
         path: result.path,
